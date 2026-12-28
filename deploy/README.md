@@ -79,12 +79,12 @@ location / {
 
 - Состояние: `docker compose ps`, журнал: `docker compose logs app --tail 50`.
 - Обновление: `docker compose pull && docker compose up -d`. База обновится сама.
-- Закрепить версию: `VERSION=0.1.3` в `.env`.
+- Закрепить версию: `VERSION=0.1.4` в `.env`.
 
 Выпуск новой версии (на Mac, в папке проекта):
 
 ```sh
-docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.1.4 -t deniscorets/ideoto:latest .
+docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.1.5 -t deniscorets/ideoto:latest .
 ```
 
 Данные:

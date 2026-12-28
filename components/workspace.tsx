@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconMessageCircle, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
+import { AnimatePresence, MotionConfig, motion, Reorder, useDragControls } from "motion/react";
+import { IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,22 +13,26 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel
 import { Toaster } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { count, statuses, statusNames, when, type Entry, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
+import { count, statuses, statusNames, type Entry, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
+import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
+import { NoteRow } from "./note-row";
 import { LookEditor, ProjectMark, toneOf } from "./project-look";
 import { SectionSelect, SectionTitle, sectionsOf } from "./sections";
 import { SettingsPage } from "./settings";
+import { useLift } from "./use-lift";
 import { UserAvatar } from "./user-avatar";
 
 // Text that is edited in place, without a field around it.
 const plain = "min-h-0 resize-none rounded-none border-0 p-0 focus-visible:ring-0 dark:bg-transparent";
 const spring = { type: "spring", bounce: 0.1, duration: 0.42 } as const;
 
-type ListId = "now" | "ideas" | "done";
+type ListId = "now" | "planned" | "ideas" | "done";
 const lists: Record<ListId, { name: string; status: Status; icon: TablerIcon; color: string; empty: string; hint: string }> = {
   now: { name: "В работе", status: "doing", icon: IconStarFilled, color: "text-[#f5b400]", empty: "Сейчас ничего не в работе", hint: "Поставьте записи статус «В работе», и она появится здесь." },
+  planned: { name: "В планах", status: "planned", icon: IconListCheck, color: "text-[#2a8fd8]", empty: "Планов пока нет", hint: "Поставьте записи статус «В планах», и она появится здесь." },
   ideas: { name: "Идеи", status: "idea", icon: IconBulb, color: "text-[#e5644e]", empty: "Идей пока нет", hint: "Нажмите на плюс внизу и запишите первую." },
   done: { name: "Готово", status: "done", icon: IconCircleCheck, color: "text-[#2ea66a]", empty: "Готовых записей пока нет", hint: "Здесь соберётся всё, что вы отметите галочкой." },
 };
@@ -120,11 +124,11 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     setProjects(data.projects);
     setEntries(data.entries);
   }
-  function add() {
+  function add(at?: { section: string; status: Status }) {
     const target = project ?? projects[0];
     if (!target) return addProject();
     const id = crypto.randomUUID();
-    setEntries((all) => [{ id, projectId: target.id, status: shown && isList(shown) ? lists[shown].status : "idea", section: "", title: "", text: "", notes: [] }, ...all]);
+    setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", rank: topRank(all), made: new Date().toISOString(), notes: [] }, ...all]);
     setOpenId(id);
   }
   function putProject(next: Project) {
@@ -151,12 +155,29 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     } } });
   }
   const rowProps = {
-    openId, projects, onOpen: open,
+    openId, projects, onOpen: open, onAdd: add,
+    onPlace: (list: string[], id: string) => {
+      const moved = new Map(place(entries, list, id).map((e) => [e.id, e]));
+      setEntries(byRank(entries.map((e) => moved.get(e.id) ?? e)));
+      save(...[...moved.values()].map(bare).map((e) => ({ op: "entry", value: e }) as const));
+    },
+    onNoteChange: (entry: Entry, note: Note) => {
+      setEntries((all) => all.map((e) => (e.id === entry.id ? { ...e, notes: e.notes.map((n) => (n.id === note.id ? note : n)) } : e)));
+      save({ op: "note", entryId: entry.id, id: note.id, text: note.text });
+    },
+    onNoteDelete: (entry: Entry, note: Note) => {
+      const put = (change: (notes: Note[]) => Note[], removed: boolean) => {
+        setEntries((all) => all.map((e) => (e.id === entry.id ? { ...e, notes: change(e.notes) } : e)));
+        save({ op: "remove", kind: "note", id: note.id, removed });
+      };
+      put((notes) => notes.filter((n) => n.id !== note.id), true);
+      toast("Комментарий удалён", { action: { label: "Вернуть", onClick: () => put((notes) => [...notes, note].sort((a, b) => a.at.localeCompare(b.at)), false) } });
+    },
     sections: (projectId: string) => sectionsOf(entries.filter((e) => e.projectId === projectId)),
     onRename: (projectId: string, from: string, to: string) => {
       const next = entries.map((e) => (e.projectId === projectId && e.section === from ? { ...e, section: to } : e));
       setEntries(next);
-      save(...next.filter((e, i) => e !== entries[i]).map(({ id, projectId: at, status, section, title, text }) => ({ op: "entry", value: { id, projectId: at, status, section, title, text } }) as const));
+      save(...next.filter((e, i) => e !== entries[i]).map(bare).map((e) => ({ op: "entry", value: e }) as const));
     },
     onChange: ({ notes, ...value }: Entry) => {
       setEntries((all) => all.map((e) => (e.id === value.id ? { ...value, notes } : e)));
@@ -292,7 +313,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
 
         {shown && shown !== "done" && shown !== "settings" && !openHere && (
           <motion.div style={toneOf(project)} initial={{ scale: 0 }} animate={{ scale: 1 }} className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-30 group-has-[[data-styling]]/app:hidden md:right-8">
-            <Button size="icon" onClick={add} aria-label="Новая запись" className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
+            <Button size="icon" onClick={() => add()} aria-label="Новая запись" className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
           </motion.div>
         )}
         <Toaster position="bottom-center" toastOptions={{ classNames: { title: "text-[15px]", actionButton: "h-9! rounded-lg! bg-transparent! px-3! text-[15px]! font-semibold! text-tone!" } }} duration={6000} mobileOffset={{ bottom: "calc(6rem + env(safe-area-inset-bottom))" }} />
@@ -314,7 +335,9 @@ function SideRow({ active, onClick, children }: { active: boolean; onClick: () =
   );
 }
 
-type RowProps = { openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void };
+const bare = ({ id, projectId, status, section, title, text, rank }: Entry) => ({ id, projectId, status, section, title, text, rank });
+
+type RowProps = { openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void };
 
 function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: RowProps }) {
   const { icon: Icon, ...l } = lists[id];
@@ -362,7 +385,7 @@ function ProjectPage({ project: p, entries, onProject, onRemove, rows }: { proje
       <Textarea aria-label="Описание проекта" rows={1} placeholder="Заметки" value={p.about} onChange={(e) => onProject({ ...p, about: e.target.value })} className={cn(plain, "mt-2 text-[17px] leading-relaxed md:text-[17px]")} />
       {(["doing", "planned", "idea", "done"] as Status[]).map((s) => {
         const own = entries.filter((e) => e.status === s);
-        return own.length ? <StatusGroup key={s} name={s === "idea" ? "Идеи" : statusNames[s]} folds={s === "done"} entries={own} sections={sections} projectId={p.id} rows={rows} /> : null;
+        return own.length ? <StatusGroup key={s} name={s === "idea" ? "Идеи" : statusNames[s]} status={s} entries={own} sections={sections} projectId={p.id} rows={rows} /> : null;
       })}
       {!entries.length && <Nothing icon={IconBulb} title="Здесь пока пусто">Нажмите на плюс внизу и запишите первую идею.</Nothing>}
     </>
@@ -370,7 +393,8 @@ function ProjectPage({ project: p, entries, onProject, onRemove, rows }: { proje
 }
 
 /** Records of one status under their section headings. A long list of finished ones starts folded. */
-function StatusGroup({ name, folds, entries, sections, projectId, rows }: { name: string; folds: boolean; entries: Entry[]; sections: string[]; projectId: string; rows: RowProps }) {
+function StatusGroup({ name, status, entries, sections, projectId, rows }: { name: string; status: Status; entries: Entry[]; sections: string[]; projectId: string; rows: RowProps }) {
+  const folds = status === "done";
   const [wanted, setWanted] = useState<boolean>();
   const title = "mb-1.5 border-b border-border pb-2 text-[17px] font-bold text-tone";
   const shown = !folds || (wanted ?? entries.length <= 10) || entries.some((e) => e.id === rows.openId);
@@ -388,7 +412,7 @@ function StatusGroup({ name, folds, entries, sections, projectId, rows }: { name
         const own = entries.filter((e) => e.section === s);
         return own.length ? (
           <div key={s}>
-            {s && <SectionTitle name={s} onRename={(to) => rows.onRename(projectId, s, to)} />}
+            {s && <SectionTitle name={s} onRename={(to) => rows.onRename(projectId, s, to)} onAdd={folds ? undefined : () => rows.onAdd({ section: s, status })} />}
             <Rows entries={own} {...rows} />
           </div>
         ) : null;
@@ -397,15 +421,23 @@ function StatusGroup({ name, folds, entries, sections, projectId, rows }: { name
   );
 }
 
-function Rows({ entries, withProject, openId, projects, sections, onRename, onOpen, onChange, onNote, onDelete }: RowProps & { entries: Entry[]; withProject?: boolean }) {
+function Rows({ entries, withProject, ...rows }: RowProps & { entries: Entry[]; withProject?: boolean }) {
+  // The order while a record is being dragged; it is saved when the record is let go.
+  const [order, setOrder] = useState<string[]>();
+  const ids = entries.map((e) => e.id);
+  const shown = order ? entries.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id)) : entries;
+  const step = (id: string, by: number) => {
+    const from = ids.indexOf(id), to = from + by;
+    if (to >= 0 && to < ids.length) rows.onPlace(ids.toSpliced(from, 1).toSpliced(to, 0, id), id);
+  };
   return (
-    <ul>
+    <Reorder.Group as="ul" axis="y" values={shown.map((e) => e.id)} onReorder={setOrder}>
       <AnimatePresence initial={false} mode="popLayout">
-        {entries.map((e) => (
-          <Row key={e.id} entry={e} open={openId === e.id} projects={projects} project={withProject ? projects.find((p) => p.id === e.projectId)?.name : undefined} onOpen={onOpen} onChange={onChange} onNote={onNote} onDelete={onDelete} sections={sections} onRename={onRename} />
+        {shown.map((e) => (
+          <Row key={e.id} {...rows} entry={e} open={rows.openId === e.id} onStep={(by) => step(e.id, by)} onDrop={() => { if (order) rows.onPlace(order, e.id); setOrder(undefined); }} project={withProject ? rows.projects.find((p) => p.id === e.projectId)?.name : undefined} />
         ))}
       </AnimatePresence>
-    </ul>
+    </Reorder.Group>
   );
 }
 
@@ -417,21 +449,29 @@ function Mark({ entry: e, onChange }: { entry: Entry; onChange: (e: Entry) => vo
   );
 }
 
-function Row({ entry: e, open, project, projects, sections, onOpen, onChange, onNote, onDelete, ref }: Omit<RowProps, "openId"> & {
-  entry: Entry; open: boolean; project?: string; ref?: React.Ref<HTMLLIElement>;
+function Row({ entry: e, open, project, projects, sections, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, ref }: RowProps & {
+  entry: Entry; open: boolean; project?: string; onStep: (by: number) => void; onDrop: () => void; ref?: React.Ref<HTMLLIElement>;
 }) {
   const [text, setText] = useState("");
   const body = useRef<HTMLDivElement>(null);
+  const controls = useDragControls();
+  const lift = useLift(controls);
   return (
-    <motion.li ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : "hover:bg-muted/60")}>
+    <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : lift.lifted ? "relative z-10 bg-card shadow-[0_0_0_1px_var(--border),0_10px_28px_#00000026]" : "hover:bg-muted/60")}>
       <div className="flex items-start">
         <Mark entry={e} onChange={onChange} />
         {open ? (
           <Textarea autoFocus={!e.title} aria-label="Название" rows={1} placeholder="Новая запись" value={e.title} onChange={(ev) => onChange({ ...e, title: ev.target.value.replace(/\n/g, " ") })}
             onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); onOpen(); } }} className={cn(plain, "min-w-0 flex-1 py-2.5 pr-4 text-[18px] font-semibold leading-6 md:text-[18px]")} />
         ) : (
-          <button onClick={(ev) => { ev.stopPropagation(); onOpen(e.id); }} className="flex min-h-11 min-w-0 flex-1 items-start gap-3 py-2.5 pr-4 text-left">
+          <button {...lift.bind} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={(ev) => { ev.stopPropagation(); if (!lift.dragged()) onOpen(e.id); }}
+            onKeyDown={(ev) => {
+              const by = { ArrowUp: -1, ArrowDown: 1 }[ev.key];
+              if (!by || !ev.altKey) return;
+              ev.preventDefault();
+              onStep(by);
+            }} className="flex min-h-11 select-none [-webkit-touch-callout:none] min-w-0 flex-1 items-start gap-3 py-2.5 pr-4 text-left">
             <span className="min-w-0 flex-1">
               <span className={cn("block text-[18px] leading-6", e.status === "done" && "text-muted-foreground")}>{e.title}</span>
               {project && <span className="block text-[14px] leading-5 text-muted-foreground">{project}</span>}
@@ -447,7 +487,7 @@ function Row({ entry: e, open, project, projects, sections, onOpen, onChange, on
               <Textarea aria-label="Описание" rows={1} placeholder="Заметки" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
               <ul className="mt-3">
                 {e.notes.map((n) => (
-                  <li key={n.id} className="border-t border-border py-2.5"><p className="text-[17px] leading-snug">{n.text}</p><time className="text-[14px] text-muted-foreground">{when(n.at)}</time></li>
+                  <NoteRow key={n.id} note={n} onChange={(next) => onNoteChange(e, { ...n, text: next })} onDelete={() => onNoteDelete(e, n)} />
                 ))}
               </ul>
               <form className="border-t border-border pt-3" onSubmit={(ev) => {
@@ -480,6 +520,6 @@ function Row({ entry: e, open, project, projects, sections, onOpen, onChange, on
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.li>
+    </Reorder.Item>
   );
 }

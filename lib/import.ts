@@ -33,6 +33,7 @@ export async function importFile(userId: string, { projects }: z.infer<typeof fi
   try {
     await client.query("begin");
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [userId]);
+    let rank: number = (await client.query("select coalesce(max(e.rank), 0) as top from entry e join project p on p.id = e.project_id where p.user_id = $1", [userId])).rows[0].top;
     for (const p of projects) {
       const found = await client.query("select id from project where user_id = $1 and removed_at is null and lower(trim(name)) = lower($2) order by created_at limit 1", [userId, p.name]);
       const id: string = found.rows[0]?.id ??
@@ -45,7 +46,7 @@ export async function importFile(userId: string, { projects }: z.infer<typeof fi
         if (has.has(key)) continue;
         has.add(key);
         added++;
-        const entry = await client.query("insert into entry (id, project_id, status, title, text, section) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning id", [id, e.status, e.title, e.text, e.section]);
+        const entry = await client.query("insert into entry (id, project_id, status, title, text, section, rank) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6) returning id", [id, e.status, e.title, e.text, e.section, (rank += 1024)]);
         for (const n of e.notes) await client.query("insert into comment (id, entry_id, text, created_at) values (gen_random_uuid(), $1, $2, coalesce($3::timestamptz, clock_timestamp()))", [entry.rows[0].id, n.text, n.at ?? null]);
       }
       result.push({ name: p.name, existing: !!found.rowCount, added, skipped: p.entries.length - added });

@@ -6,9 +6,12 @@ const queue = new Map<string, Op>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let sending: Promise<void> | undefined;
 let version = 0;
+let failed = false;
 
 const keyOf = (o: Op) => (o.op === "project" || o.op === "entry" ? o.op + o.value.id : o.op + o.id);
 // A record must exist before anything that refers to it.
+// The server takes a limited number of changes at once.
+const most = 400;
 const rank = { project: 0, entry: 1, note: 2, remove: 3 };
 
 export function save(...ops: Op[]) {
@@ -22,8 +25,8 @@ function schedule(delay: number) {
   timer = setTimeout(flush, delay);
 }
 
-function post(keepalive = false) {
-  const ops = [...queue.values()].sort((a, b) => rank[a.op] - rank[b.op]);
+const pending = () => [...queue].sort(([, a], [, b]) => rank[a.op] - rank[b.op]).slice(0, most);
+function post(ops: Op[], keepalive = false) {
   return fetch("/api/data", { method: "POST", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify(ops) });
 }
 
@@ -31,27 +34,29 @@ export function flush(): Promise<void> {
   clearTimeout(timer);
   if (sending) return sending.then(flush);
   if (!queue.size) return Promise.resolve();
-  const batch = [...queue];
-  sending = post()
+  const batch = pending(), more = queue.size > batch.length;
+  sending = post(batch.map(([, op]) => op))
     .then((r) => {
       if (r.status === 401) return location.replace("/login");
       if (r.status >= 500) throw new Error();
+      failed = false;
       for (const [key, op] of batch) if (queue.get(key) === op) queue.delete(key);
       if (!r.ok) toast.error("Последнее изменение не сохранилось. Обновите страницу.", { id: "sync", duration: Infinity });
       else toast.dismiss("sync");
       if (queue.size) schedule(300);
     })
     .catch(() => {
+      failed = true;
       toast.error("Нет связи. Изменения сохранятся, когда она появится.", { id: "sync", duration: Infinity });
       schedule(4000);
     })
     .finally(() => { sending = undefined; });
-  return sending;
+  return more ? sending.then(() => (queue.size && !failed ? flush() : undefined)) : sending;
 }
 
 /** Sends what is left when the page is being hidden or closed. */
 export function flushOnHide() {
-  if (queue.size) post(true).catch(() => {});
+  if (queue.size) post(pending().map(([, op]) => op), true).catch(() => {});
 }
 
 /** Fresh data from the server, or nothing if local changes are still on their way. */

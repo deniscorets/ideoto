@@ -3,7 +3,7 @@ export const statusNames: Record<Status, string> = { idea: "Идея", planned: 
 export const statuses = Object.keys(statusNames) as Status[];
 
 export type Note = { id: string; text: string; at: string };
-export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; notes: Note[] };
+export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; rank: number; made: string; notes: Note[] };
 export type Project = { id: string; name: string; about: string; icon: string; color: string };
 export type User = { id: string; name: string; username: string; image?: string; admin: boolean };
 export type Workspace = { projects: Project[]; entries: Entry[] };
@@ -11,9 +11,9 @@ export type Workspace = { projects: Project[]; entries: Entry[] };
 /** One change sent to the server. */
 export type Op =
   | { op: "project"; value: Project }
-  | { op: "entry"; value: Omit<Entry, "notes"> }
+  | { op: "entry"; value: Omit<Entry, "notes" | "made"> }
   | { op: "note"; entryId: string; id: string; text: string }
-  | { op: "remove"; kind: "project" | "entry"; id: string; removed: boolean };
+  | { op: "remove"; kind: "project" | "entry" | "note"; id: string; removed: boolean };
 
 export function count(n: number, one: string, few: string, many: string) {
   const a = n % 10, b = n % 100;

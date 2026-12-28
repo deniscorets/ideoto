@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { IconPlus } from "@tabler/icons-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Entry } from "@/lib/data";
@@ -8,7 +10,7 @@ import { maxSection } from "@/lib/rules";
 
 /** Sections of one project, the most recently started first. New records do not change the order. */
 export function sectionsOf(entries: Entry[]) {
-  return [...new Set(entries.map((e) => e.section).filter(Boolean).reverse())].reverse();
+  return [...new Set(entries.toSorted((a, b) => a.made.localeCompare(b.made)).map((e) => e.section).filter(Boolean))].reverse();
 }
 
 function NameInput({ value, onDone, className }: { value: string; onDone: (name: string) => void; className?: string }) {
@@ -26,11 +28,11 @@ function NameInput({ value, onDone, className }: { value: string; onDone: (name:
   );
 }
 
-/** A section heading. Pressing it renames the section. */
-export function SectionTitle({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+/** A section heading. Pressing it renames the section, the plus starts a record in it. */
+export function SectionTitle({ name, onRename, onAdd }: { name: string; onRename: (name: string) => void; onAdd?: () => void }) {
   const [editing, setEditing] = useState(false);
   return (
-    <h4 className="mt-4 text-[15px] font-semibold text-muted-foreground first:mt-2">
+    <h4 className="group/title mt-4 flex items-center gap-1 text-[15px] font-semibold text-muted-foreground first:mt-2">
       {editing ? (
         <NameInput value={name} className="h-9 text-[15px] font-semibold md:text-[15px]" onDone={(next) => {
           setEditing(false);
@@ -39,6 +41,7 @@ export function SectionTitle({ name, onRename }: { name: string; onRename: (name
       ) : (
         <button title="Переименовать раздел" onClick={() => setEditing(true)} className="min-h-9 text-left hover:text-foreground">{name}</button>
       )}
+      {onAdd && !editing && <Button variant="ghost" size="icon" aria-label={"Новая запись в разделе " + name} title="Новая запись в разделе" onClick={(e) => { e.stopPropagation(); onAdd(); }} className="-my-1 ml-auto size-11 rounded-full text-tone transition-opacity hover:text-tone pointer-fine:opacity-0 pointer-fine:group-hover/title:opacity-100 pointer-fine:focus-visible:opacity-100"><IconPlus className="size-5" /></Button>}
     </h4>
   );
 }
