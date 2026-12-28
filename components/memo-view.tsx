@@ -7,6 +7,7 @@ import { highlightCode } from "@lezer/highlight";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlighter } from "@/lib/highlight";
+import { splitTags } from "@/lib/tags";
 
 function CodeBlock({ code, name }: { code: string; name?: string }) {
   const [parts, setParts] = useState<{ code: string; list: [string, string][] }>();
@@ -31,8 +32,23 @@ function Task({ checked }: { checked?: boolean }) {
   return <input type="checkbox" aria-label="Выполнено" checked={!!checked} onChange={() => at !== undefined && toggle(at)} />;
 }
 
+// Tags become links to a place inside the app.
+const tagLink = "#tag:";
+type Node = { type: string; value?: string; url?: string; children?: Node[] };
+function linkTags(node: Node) {
+  if (node.type === "link" || !node.children) return;
+  node.children.forEach(linkTags);
+  node.children = node.children.flatMap((c) => (c.type === "text" ? splitTags(c.value!).map((p): Node => (p.tag ? { type: "link", url: tagLink + encodeURIComponent(p.tag), children: [{ type: "text", value: p.text }] } : { type: "text", value: p.text })) : [c]));
+}
+const remarkTags = () => (tree: unknown) => linkTags(tree as Node);
+const OnTag = createContext<(tag: string) => void>(() => {});
+function Tag({ name, children }: { name: string; children: React.ReactNode }) {
+  const onTag = useContext(OnTag);
+  return <button type="button" onClick={() => onTag(name)} className="text-tone hover:underline">{children}</button>;
+}
+
 const components: Components = {
-  a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+  a: ({ href, children }) => href?.startsWith(tagLink) ? <Tag name={decodeURIComponent(href.slice(tagLink.length))}>{children}</Tag> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
   // Pictures from other sites are not loaded by themselves, they open on request.
   img: ({ src, alt }) => <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer">{alt || "Картинка"}</a>,
   li: ({ node, className, children }) => <li className={className}><Item value={node?.position?.start.offset}>{children}</Item></li>,
@@ -47,7 +63,7 @@ const components: Components = {
 };
 
 /** Markdown as a finished page. Ticking a task changes the text. */
-export default function MemoView({ text, onChange }: { text: string; onChange: (text: string) => void }) {
+export default function MemoView({ text, onChange, onTag }: { text: string; onChange: (text: string) => void; onTag: (tag: string) => void }) {
   const toggle = (at: number) => onChange(text.slice(0, at) + text.slice(at).replace(/\[([ xX])\]/, (_, mark) => (mark === " " ? "[x]" : "[ ]")));
-  return <Toggle value={toggle}><div className="memo-view"><Markdown remarkPlugins={[remarkGfm]} components={components}>{text}</Markdown></div></Toggle>;
+  return <OnTag value={onTag}><Toggle value={toggle}><div className="memo-view"><Markdown remarkPlugins={[remarkGfm, remarkTags]} components={components}>{text}</Markdown></div></Toggle></OnTag>;
 }

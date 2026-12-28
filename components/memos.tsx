@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { memoTitle, when, type Memo, type Project } from "@/lib/data";
+import { tagsOf } from "@/lib/tags";
+import { TagButtons, Tagged } from "./tags";
 
 // The editor is large, so it is loaded when the first note is opened.
 const MemoEditor = dynamic(() => import("./memo-editor"), { ssr: false });
@@ -22,7 +24,7 @@ export function MemoRows({ memos, projects, onOpen }: { memos: Memo[]; projects?
             <button onClick={(e) => { e.stopPropagation(); onOpen(m.id); }} className="flex w-full items-start py-2.5 pr-4 text-left">
               <span className="grid w-11 shrink-0 place-items-center pt-0.5"><IconNote aria-hidden size={21} className="text-tone" /></span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[18px] leading-6">{title}</span>
+                <span className="block truncate text-[18px] leading-6"><Tagged text={title} /></span>
                 <span className="block truncate text-[14px] leading-5 text-muted-foreground">{[when(m.updated), project, rest].filter(Boolean).join(" · ")}</span>
               </span>
             </button>
@@ -34,7 +36,7 @@ export function MemoRows({ memos, projects, onOpen }: { memos: Memo[]; projects?
 }
 
 const alone = "-";
-export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete }: { memo: Memo; projects: Project[]; wide: boolean; onBack: () => void; onChange: (m: Memo) => void; onDelete: () => void }) {
+export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, onTag }: { memo: Memo; projects: Project[]; wide: boolean; onBack: () => void; onChange: (m: Memo) => void; onDelete: () => void; onTag: (tag: string) => void }) {
   const [reading, setReading] = useState(false);
   const [fresh] = useState(!m.text);
   const isMarkdown = m.format === "markdown", read = reading && isMarkdown;
@@ -57,7 +59,8 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete }
           <Button variant="ghost" size="icon" aria-label="Удалить заметку" onClick={onDelete} className="size-10 text-muted-foreground hover:text-destructive"><IconTrash className="size-5" /></Button>
         </span>
       </div>
-      {read ? <MemoView text={m.text} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} isMarkdown={isMarkdown} autoFocus={fresh} onChange={(text) => onChange({ ...m, text })} />}
+      {read ? <MemoView text={m.text} onTag={onTag} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} isMarkdown={isMarkdown} autoFocus={fresh} onChange={(text) => onChange({ ...m, text })} />}
+      {!!tagsOf(m).length && <TagButtons tags={tagsOf(m)} onTag={onTag} className="mt-8 border-t border-border pt-4" />}
     </article>
   );
 }

@@ -1,9 +1,9 @@
-export type Status = "idea" | "planned" | "doing" | "done";
-export const statusNames: Record<Status, string> = { idea: "Идея", planned: "В планах", doing: "В работе", done: "Готово" };
+export type Status = "idea" | "planned" | "doing" | "done" | "someday";
+export const statusNames: Record<Status, string> = { idea: "Идея", planned: "В планах", doing: "В работе", done: "Готово", someday: "Когда-нибудь" };
 export const statuses = Object.keys(statusNames) as Status[];
 
 export type Note = { id: string; text: string; at: string };
-export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; rank: number; made: string; notes: Note[] };
+export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; rank: number; made: string; /** When it was finished, if that is known. */ done: string | null; notes: Note[] };
 export type Project = { id: string; name: string; about: string; icon: string; color: string };
 export type User = { id: string; name: string; username: string; image?: string; admin: boolean };
 /** A note of its own, unlike `Note`, which is a comment on an entry. */
@@ -13,7 +13,7 @@ export type Workspace = { projects: Project[]; entries: Entry[]; memos: Memo[] }
 /** One change sent to the server. */
 export type Op =
   | { op: "project"; value: Project }
-  | { op: "entry"; value: Omit<Entry, "notes" | "made"> }
+  | { op: "entry"; value: Omit<Entry, "notes" | "made" | "done"> }
   | { op: "memo"; value: Omit<Memo, "updated"> }
   | { op: "note"; entryId: string; id: string; text: string }
   | { op: "remove"; kind: "project" | "entry" | "note" | "memo"; id: string; removed: boolean };
@@ -27,6 +27,26 @@ export function memoTitle({ text, format }: Pick<Memo, "text" | "format">) {
 export function count(n: number, one: string, few: string, many: string) {
   const a = n % 10, b = n % 100;
   return `${n} ${a === 1 && b !== 11 ? one : a > 1 && a < 5 && (b < 12 || b > 14) ? few : many}`;
+}
+
+/** Finished records by the time they were finished: today, yesterday, then by month. Expects the latest first. */
+export function journal(entries: Entry[]) {
+  const day = (d: Date) => new Date(d).setHours(0, 0, 0, 0), now = new Date();
+  const groups = new Map<string, { entry: Entry; date?: string }[]>();
+  for (const entry of entries) {
+    let name = "Раньше", date: string | undefined;
+    if (entry.done) {
+      const at = new Date(entry.done), days = Math.round((day(now) - day(at)) / 864e5);
+      if (days < 2) name = days < 1 ? "Сегодня" : "Вчера";
+      else {
+        name = at.toLocaleDateString("ru", { month: "long", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" }).replace(" г.", "");
+        name = name[0].toUpperCase() + name.slice(1);
+        date = at.toLocaleDateString("ru", { day: "numeric", month: "long" });
+      }
+    }
+    groups.set(name, [...(groups.get(name) ?? []), { entry, date }]);
+  }
+  return [...groups];
 }
 
 export function when(iso: string) {

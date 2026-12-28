@@ -7,7 +7,7 @@ import { maxMemo, maxSection } from "./rules";
 export async function loadWorkspace(userId: string): Promise<Workspace> {
   const [projects, entries, notes, memos] = await Promise.all([
     db.query("select id, name, about, icon, color from project where user_id = $1 and removed_at is null order by created_at", [userId]),
-    db.query('select e.id, e.project_id as "projectId", e.status, e.section, e.title, e.text, e.rank, e.created_at as made from entry e join project p on p.id = e.project_id where p.user_id = $1 and e.removed_at is null and p.removed_at is null order by e.rank desc, e.created_at desc', [userId]),
+    db.query('select e.id, e.project_id as "projectId", e.status, e.section, e.title, e.text, e.rank, e.created_at as made, e.done_at as done from entry e join project p on p.id = e.project_id where p.user_id = $1 and e.removed_at is null and p.removed_at is null order by e.rank desc, e.created_at desc', [userId]),
     db.query("select c.id, c.entry_id, c.text, c.created_at from comment c join entry e on e.id = c.entry_id join project p on p.id = e.project_id where p.user_id = $1 and c.removed_at is null and e.removed_at is null and p.removed_at is null order by c.created_at", [userId]),
     db.query('select m.id, m.project_id as "projectId", m.format, m.text, m.updated_at as updated from memo m left join project p on p.id = m.project_id where m.user_id = $1 and m.removed_at is null and p.removed_at is null order by m.updated_at desc', [userId]),
   ]);
@@ -15,7 +15,7 @@ export async function loadWorkspace(userId: string): Promise<Workspace> {
   return {
     projects: projects.rows,
     memos: memos.rows.map((m) => ({ ...m, updated: m.updated.toISOString() })),
-    entries: entries.rows.map((e) => ({ ...e, made: e.made.toISOString(), notes: (byEntry.get(e.id) ?? []).map((n) => ({ id: n.id, text: n.text, at: n.created_at.toISOString() })) })),
+    entries: entries.rows.map((e) => ({ ...e, made: e.made.toISOString(), done: e.done?.toISOString() ?? null, notes: (byEntry.get(e.id) ?? []).map((n) => ({ id: n.id, text: n.text, at: n.created_at.toISOString() })) })),
   };
 }
 
@@ -57,9 +57,11 @@ export async function applyOps(userId: string, list: z.infer<typeof ops>) {
               [userId, o.value.id, o.value.name, o.value.about, o.value.icon, o.value.color])
           : o.op === "entry"
             ? await client.query(
-                `insert into entry (id, project_id, status, title, text, section, rank) select $2::uuid, id, $4, $5, $6, coalesce($7, ''),
-                   coalesce($8, (select coalesce(max(e.rank), 0) + 1024 from entry e join project p on p.id = e.project_id where p.user_id = $1)) from project where id = $3 and user_id = $1
-                 on conflict (id) do update set project_id = excluded.project_id, status = $4, title = $5, text = $6, section = coalesce($7, entry.section), rank = coalesce($8, entry.rank) where ${own}`,
+                `insert into entry (id, project_id, status, title, text, section, rank, done_at) select $2::uuid, id, $4, $5, $6, coalesce($7, ''),
+                   coalesce($8, (select coalesce(max(e.rank), 0) + 1024 from entry e join project p on p.id = e.project_id where p.user_id = $1)),
+                   case when $4 = 'done' then clock_timestamp() end from project where id = $3 and user_id = $1
+                 on conflict (id) do update set project_id = excluded.project_id, status = $4, title = $5, text = $6, section = coalesce($7, entry.section), rank = coalesce($8, entry.rank),
+                   done_at = case when $4 <> 'done' then null when entry.status = 'done' then entry.done_at else clock_timestamp() end where ${own}`,
                 [userId, o.value.id, o.value.projectId, o.value.status, o.value.title, o.value.text, o.value.section ?? null, o.value.rank ?? null])
             : o.op === "memo"
             ? await client.query(

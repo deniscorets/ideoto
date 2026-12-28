@@ -18,6 +18,7 @@ const file = z.object({
       text: z.string().max(50000).default(""),
       status: z.enum(statuses as [Status, ...Status[]]).default("idea"),
       section: z.string().trim().max(maxSection).default(""),
+      done: z.iso.datetime().optional(),
       notes: z.array(z.object({ text: z.string().trim().min(1).max(10000), at: z.iso.datetime().optional() })).max(1000).default([]),
     })).max(5000),
     memos,
@@ -60,7 +61,7 @@ export async function importFile(userId: string, { projects, memos: loose }: z.i
         if (has.has(key)) continue;
         has.add(key);
         added++;
-        const entry = await client.query("insert into entry (id, project_id, status, title, text, section, rank) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6) returning id", [id, e.status, e.title, e.text, e.section, (rank += 1024)]);
+        const entry = await client.query("insert into entry (id, project_id, status, title, text, section, rank, done_at) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7) returning id", [id, e.status, e.title, e.text, e.section, (rank += 1024), e.status === "done" ? e.done ?? null : null]);
         for (const n of e.notes) await client.query("insert into comment (id, entry_id, text, created_at) values (gen_random_uuid(), $1, $2, coalesce($3::timestamptz, clock_timestamp()))", [entry.rows[0].id, n.text, n.at ?? null]);
       }
       const notes = await addMemos(id, p.memos);

@@ -6,10 +6,11 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
-import { Decoration, EditorView, keymap, placeholder, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { Decoration, EditorView, keymap, MatchDecorator, placeholder, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { toast } from "sonner";
 import { highlighter } from "@/lib/highlight";
 import { maxMemo } from "@/lib/rules";
+import { isTag, tagPattern } from "@/lib/tags";
 
 const titleLine = Decoration.line({ class: "cm-title" }), codeLine = Decoration.line({ class: "cm-code" });
 function lineLooks(view: EditorView) {
@@ -34,6 +35,20 @@ const looks = ViewPlugin.fromClass(class {
   }
 }, { decorations: (v) => v.decorations });
 
+const tagMark = Decoration.mark({ class: "hl-link" });
+const tagFinder = new MatchDecorator({ regexp: tagPattern(), decoration: (m, view, at) => {
+  for (let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(view.state).resolve(at, 1); node; node = node.parent) if (/Code|URL/.test(node.name)) return null;
+  return isTag(m[1]) ? tagMark : null;
+} });
+const tagLooks = ViewPlugin.fromClass(class {
+  decorations: DecorationSet;
+  constructor(view: EditorView) { this.decorations = tagFinder.createDeco(view); }
+  update(u: ViewUpdate) {
+    // A new syntax tree can turn text into code and back.
+    this.decorations = syntaxTree(u.state) !== syntaxTree(u.startState) ? tagFinder.createDeco(u.view) : tagFinder.updateDeco(u, this.decorations);
+  }
+}, { decorations: (v) => v.decorations });
+
 const language = new Compartment();
 const languageOf = (on: boolean) => (on ? markdown({ base: markdownLanguage, codeLanguages: languages }) : []);
 
@@ -48,7 +63,7 @@ export default function MemoEditor({ value, isMarkdown, autoFocus, onChange }: {
         doc: value,
         extensions: [
           history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping, placeholder("Новая заметка"),
-          language.of(languageOf(isMarkdown)), syntaxHighlighting(highlighter), looks,
+          language.of(languageOf(isMarkdown)), syntaxHighlighting(highlighter), looks, tagLooks,
           EditorView.contentAttributes.of({ "aria-label": "Текст заметки", spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
           EditorState.changeFilter.of((tr) => {
             if (tr.newDoc.length <= maxMemo || tr.newDoc.length <= tr.startState.doc.length) return true;
