@@ -23,7 +23,8 @@ export function splitTags(text: string) {
 
 // Records are never changed in place, so what was found in one stays true for it.
 const found = new WeakMap<Entry | Memo, string[]>();
-export function tagsOf(item: Entry | Memo): string[] {
+/** Tags written in the words of a record, its comments or a note. */
+export function writtenTags(item: Entry | Memo): string[] {
   let tags = found.get(item);
   if (!tags) {
     const texts = "title" in item ? [item.title, item.text, ...item.notes.map((n) => n.text)] : [item.text];
@@ -33,6 +34,9 @@ export function tagsOf(item: Entry | Memo): string[] {
   }
   return tags;
 }
+export const tagsOf = (item: Entry | Memo) => [...new Set([...item.tags, ...writtenTags(item)])];
+/** Tags that have to be shown next to the text, because they are not in it. */
+export const looseTags = (item: Entry | Memo) => item.tags.filter((t) => !writtenTags(item).includes(t));
 
 /** All tags with the number of records and notes that have them, the most used first. */
 export function countTags(items: (Entry | Memo)[]) {
@@ -46,12 +50,6 @@ export function toTag(input: string) {
   const word = input.replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "").toLowerCase();
   const [part, ...more] = splitTags("#" + word);
   return more.length ? undefined : part?.tag;
-}
-/** Tags added with the button stand together on the last line. */
-export function addTag(text: string, tag: string) {
-  const body = text.trimEnd(), last = body.slice(body.lastIndexOf("\n") + 1);
-  const onlyTags = !!last && splitTags(last).every((p) => p.tag || !p.text.trim());
-  return body + (!body ? "" : onlyTags ? " " : "\n\n") + "#" + tag;
 }
 export function dropTag(text: string, tag: string) {
   const clean = (t: string) => t.replace(tagPattern(), (all, word: string) => (word.toLowerCase() === tag && isTag(word) ? "\0" : all)).replace(/[ \t]*\0/g, "");

@@ -83,7 +83,7 @@ export default function MemoEditor({ value, isMarkdown, autoFocus, onChange }: {
     return () => v.destroy();
   }, []);
   useEffect(() => { view.current?.dispatch({ effects: language.reconfigure(languageOf(isMarkdown)) }); }, [isMarkdown]);
-  // Text changed outside the editor: on another device or by the tag button.
+  // Text changed outside the editor: on another device or when a tag is taken off.
   useEffect(() => {
     const v = view.current;
     const old = v?.state.doc.toString();

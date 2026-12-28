@@ -3,11 +3,11 @@ export const statusNames: Record<Status, string> = { idea: "Идея", planned: 
 export const statuses = Object.keys(statusNames) as Status[];
 
 export type Note = { id: string; text: string; at: string };
-export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; rank: number; made: string; /** When it was finished, if that is known. */ done: string | null; notes: Note[] };
+export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; /** Put on with the button. Others are written in the text, see `tagsOf`. */ tags: string[]; rank: number; made: string; /** When it was finished, if that is known. */ done: string | null; notes: Note[] };
 export type Project = { id: string; name: string; about: string; icon: string; color: string };
 export type User = { id: string; name: string; username: string; image?: string; admin: boolean };
 /** A note of its own, unlike `Note`, which is a comment on an entry. */
-export type Memo = { id: string; projectId: string | null; format: "text" | "markdown"; text: string; updated: string };
+export type Memo = { id: string; projectId: string | null; format: "text" | "markdown"; text: string; tags: string[]; updated: string };
 export type Workspace = { projects: Project[]; entries: Entry[]; memos: Memo[] };
 
 /** One change sent to the server. */

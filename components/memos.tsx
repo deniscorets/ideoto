@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { memoTitle, when, type Memo, type Project } from "@/lib/data";
-import { addTag, dropTag, tagsOf } from "@/lib/tags";
+import { dropTag, looseTags, tagsOf } from "@/lib/tags";
 import { TagPicker } from "./tag-picker";
 import { TagButtons, Tagged } from "./tags";
 
@@ -26,7 +26,7 @@ export function MemoRows({ memos, projects, onOpen }: { memos: Memo[]; projects?
               <span className="grid w-11 shrink-0 place-items-center pt-0.5"><IconNote aria-hidden size={21} className="text-tone" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[18px] leading-6"><Tagged text={title} /></span>
-                <span className="block truncate text-[14px] leading-5 text-muted-foreground">{[when(m.updated), project, rest].filter(Boolean).join(" · ")}</span>
+                <span className="block truncate text-[14px] leading-5 text-muted-foreground"><Tagged text={[when(m.updated), project, looseTags(m).map((t) => "#" + t).join(" "), rest].filter(Boolean).join(" · ")} /></span>
               </span>
             </button>
           </li>
@@ -40,18 +40,17 @@ const alone = "-";
 export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, onTag, allTags }: { memo: Memo; projects: Project[]; wide: boolean; onBack: () => void; onChange: (m: Memo) => void; onDelete: () => void; onTag: (tag: string) => void; allTags: string[] }) {
   const [reading, setReading] = useState(false);
   const [fresh] = useState(!m.text);
-  const tags = tagsOf(m);
+  const loose = looseTags(m);
   const isMarkdown = m.format === "markdown", read = reading && isMarkdown;
   return (
     <article>
-      <div className="mb-6 flex flex-wrap items-center gap-2">
-        {wide && <Button variant="ghost" onClick={onBack} className="-ml-3 h-10 gap-1 px-2 text-[15px] font-normal text-tone hover:text-tone"><IconChevronLeft className="size-5" /> {projects.find((p) => p.id === m.projectId)?.name ?? "Заметки"}</Button>}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {wide && <Button variant="ghost" onClick={onBack} className="-ml-3 h-10 gap-1 px-2 text-[15px] font-normal text-tone hover:text-tone"><IconChevronLeft className="size-5" /> <span className="max-w-36 truncate">{projects.find((p) => p.id === m.projectId)?.name ?? "Заметки"}</span></Button>}
         <ToggleGroup type="single" aria-label="Формат" spacing={0} value={m.format} onValueChange={(f) => f && onChange({ ...m, format: f as Memo["format"] })} className="rounded-[10px] bg-secondary p-0.5">
           {([["text", "Текст"], ["markdown", "Markdown"]] as const).map(([id, name]) => <ToggleGroupItem key={id} value={id} className="h-9 rounded-lg! px-2.5! text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{name}</ToggleGroupItem>)}
         </ToggleGroup>
         {isMarkdown && <Button variant="ghost" onClick={() => setReading(!reading)} className="h-10 px-2.5 text-[15px] font-normal">{read ? <><IconPencil className="size-5" /> Править</> : <><IconEye className="size-5" /> Просмотр</>}</Button>}
         <span className="flex min-w-0 grow items-center justify-end gap-1">
-          <TagPicker all={allTags} own={tags} onAdd={(t) => onChange({ ...m, text: addTag(m.text, t) })} onDrop={(t) => onChange({ ...m, text: dropTag(m.text, t) })} className="min-[820px]:h-10 min-[820px]:text-[15px]" />
           <Select value={m.projectId ?? alone} onValueChange={(id) => onChange({ ...m, projectId: id === alone ? null : id })}>
             <SelectTrigger aria-label="Проект" className="h-10! min-w-0 max-w-52 border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
             <SelectContent position="popper" align="end">
@@ -62,8 +61,10 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, 
           <Button variant="ghost" size="icon" aria-label="Удалить заметку" onClick={onDelete} className="size-10 text-muted-foreground hover:text-destructive"><IconTrash className="size-5" /></Button>
         </span>
       </div>
+      <TagButtons tags={loose} onTag={onTag} className="mb-4">
+        <TagPicker all={allTags} own={tagsOf(m)} onAdd={(t) => onChange({ ...m, tags: [...m.tags, t] })} onDrop={(t) => onChange({ ...m, tags: m.tags.filter((x) => x !== t), text: dropTag(m.text, t) })} className={loose.length ? "" : "-ml-3"} />
+      </TagButtons>
       {read ? <MemoView text={m.text} onTag={onTag} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} isMarkdown={isMarkdown} autoFocus={fresh} onChange={(text) => onChange({ ...m, text })} />}
-      {!!tags.length && <TagButtons tags={tags} onTag={onTag} className="mt-8 border-t border-border pt-4" />}
     </article>
   );
 }

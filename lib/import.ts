@@ -4,8 +4,9 @@ import { statuses, type Status } from "./data";
 import { db } from "./db";
 import { maxMemo, maxSection } from "./rules";
 import type { ImportResult } from "./transfer";
+import { tagList } from "./workspace";
 
-const memos = z.array(z.object({ text: z.string().max(maxMemo).refine((t) => t.trim()), format: z.enum(["text", "markdown"]).default("markdown"), at: z.iso.datetime().optional() })).max(5000).default([]);
+const memos = z.array(z.object({ text: z.string().max(maxMemo).refine((t) => t.trim()), format: z.enum(["text", "markdown"]).default("markdown"), tags: tagList.default([]), at: z.iso.datetime().optional() })).max(5000).default([]);
 const file = z.object({
   ideoto: z.literal(1),
   projects: z.array(z.object({
@@ -18,6 +19,7 @@ const file = z.object({
       text: z.string().max(50000).default(""),
       status: z.enum(statuses as [Status, ...Status[]]).default("idea"),
       section: z.string().trim().max(maxSection).default(""),
+      tags: tagList.default([]),
       done: z.iso.datetime().optional(),
       notes: z.array(z.object({ text: z.string().trim().min(1).max(10000), at: z.iso.datetime().optional() })).max(1000).default([]),
     })).max(5000),
@@ -44,7 +46,7 @@ export async function importFile(userId: string, { projects, memos: loose }: z.i
         if (has.has(m.text)) continue;
         has.add(m.text);
         added++;
-        await client.query("insert into memo (id, user_id, project_id, format, text, updated_at) values (gen_random_uuid(), $1, $2, $3, $4, coalesce($5::timestamptz, clock_timestamp()))", [userId, project, m.format, m.text, m.at ?? null]);
+        await client.query("insert into memo (id, user_id, project_id, format, text, updated_at, tags) values (gen_random_uuid(), $1, $2, $3, $4, coalesce($5::timestamptz, clock_timestamp()), $6)", [userId, project, m.format, m.text, m.at ?? null, m.tags]);
       }
       return added;
     };
@@ -61,7 +63,7 @@ export async function importFile(userId: string, { projects, memos: loose }: z.i
         if (has.has(key)) continue;
         has.add(key);
         added++;
-        const entry = await client.query("insert into entry (id, project_id, status, title, text, section, rank, done_at) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7) returning id", [id, e.status, e.title, e.text, e.section, (rank += 1024), e.status === "done" ? e.done ?? null : null]);
+        const entry = await client.query("insert into entry (id, project_id, status, title, text, section, rank, done_at, tags) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8) returning id", [id, e.status, e.title, e.text, e.section, (rank += 1024), e.status === "done" ? e.done ?? null : null, e.tags]);
         for (const n of e.notes) await client.query("insert into comment (id, entry_id, text, created_at) values (gen_random_uuid(), $1, $2, coalesce($3::timestamptz, clock_timestamp()))", [entry.rows[0].id, n.text, n.at ?? null]);
       }
       const notes = await addMemos(id, p.memos);

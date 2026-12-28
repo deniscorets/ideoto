@@ -3,13 +3,14 @@ import { z } from "zod";
 import { db } from "./db";
 import { statuses, type Status, type Workspace } from "./data";
 import { maxMemo, maxSection } from "./rules";
+import { toTag } from "./tags";
 
 export async function loadWorkspace(userId: string): Promise<Workspace> {
   const [projects, entries, notes, memos] = await Promise.all([
     db.query("select id, name, about, icon, color from project where user_id = $1 and removed_at is null order by created_at", [userId]),
-    db.query('select e.id, e.project_id as "projectId", e.status, e.section, e.title, e.text, e.rank, e.created_at as made, e.done_at as done from entry e join project p on p.id = e.project_id where p.user_id = $1 and e.removed_at is null and p.removed_at is null order by e.rank desc, e.created_at desc', [userId]),
+    db.query('select e.id, e.project_id as "projectId", e.status, e.section, e.title, e.text, e.tags, e.rank, e.created_at as made, e.done_at as done from entry e join project p on p.id = e.project_id where p.user_id = $1 and e.removed_at is null and p.removed_at is null order by e.rank desc, e.created_at desc', [userId]),
     db.query("select c.id, c.entry_id, c.text, c.created_at from comment c join entry e on e.id = c.entry_id join project p on p.id = e.project_id where p.user_id = $1 and c.removed_at is null and e.removed_at is null and p.removed_at is null order by c.created_at", [userId]),
-    db.query('select m.id, m.project_id as "projectId", m.format, m.text, m.updated_at as updated from memo m left join project p on p.id = m.project_id where m.user_id = $1 and m.removed_at is null and p.removed_at is null order by m.updated_at desc', [userId]),
+    db.query('select m.id, m.project_id as "projectId", m.format, m.text, m.tags, m.updated_at as updated from memo m left join project p on p.id = m.project_id where m.user_id = $1 and m.removed_at is null and p.removed_at is null order by m.updated_at desc', [userId]),
   ]);
   const byEntry = Map.groupBy(notes.rows, (n) => n.entry_id);
   return {
@@ -20,10 +21,11 @@ export async function loadWorkspace(userId: string): Promise<Workspace> {
 }
 
 const id = z.uuid();
+export const tagList = z.array(z.string().max(40).refine((t) => toTag(t) === t)).max(50);
 const ops = z.array(z.discriminatedUnion("op", [
   z.object({ op: z.literal("project"), value: z.object({ id, name: z.string().max(60), about: z.string().max(2000), icon: z.string().max(20), color: z.string().max(20) }) }),
-  z.object({ op: z.literal("entry"), value: z.object({ id, projectId: id, status: z.enum(statuses as [Status, ...Status[]]), section: z.string().max(maxSection).optional(), title: z.string().max(500), text: z.string().max(50000), rank: z.number().optional() }) }),
-  z.object({ op: z.literal("memo"), value: z.object({ id, projectId: id.nullable(), format: z.enum(["text", "markdown"]), text: z.string().max(maxMemo) }) }),
+  z.object({ op: z.literal("entry"), value: z.object({ id, projectId: id, status: z.enum(statuses as [Status, ...Status[]]), section: z.string().max(maxSection).optional(), title: z.string().max(500), text: z.string().max(50000), tags: tagList.optional(), rank: z.number().optional() }) }),
+  z.object({ op: z.literal("memo"), value: z.object({ id, projectId: id.nullable(), format: z.enum(["text", "markdown"]), text: z.string().max(maxMemo), tags: tagList.optional() }) }),
   z.object({ op: z.literal("note"), id, entryId: id, text: z.string().trim().min(1).max(10000) }),
   z.object({ op: z.literal("remove"), kind: z.enum(["project", "entry", "note", "memo"]), id, removed: z.boolean() }),
 ])).min(1).max(500);
@@ -57,18 +59,18 @@ export async function applyOps(userId: string, list: z.infer<typeof ops>) {
               [userId, o.value.id, o.value.name, o.value.about, o.value.icon, o.value.color])
           : o.op === "entry"
             ? await client.query(
-                `insert into entry (id, project_id, status, title, text, section, rank, done_at) select $2::uuid, id, $4, $5, $6, coalesce($7, ''),
+                `insert into entry (id, project_id, status, title, text, section, rank, done_at, tags) select $2::uuid, id, $4, $5, $6, coalesce($7, ''),
                    coalesce($8, (select coalesce(max(e.rank), 0) + 1024 from entry e join project p on p.id = e.project_id where p.user_id = $1)),
-                   case when $4 = 'done' then clock_timestamp() end from project where id = $3 and user_id = $1
-                 on conflict (id) do update set project_id = excluded.project_id, status = $4, title = $5, text = $6, section = coalesce($7, entry.section), rank = coalesce($8, entry.rank),
+                   case when $4 = 'done' then clock_timestamp() end, coalesce($9::text[], '{}') from project where id = $3 and user_id = $1
+                 on conflict (id) do update set project_id = excluded.project_id, status = $4, title = $5, text = $6, section = coalesce($7, entry.section), rank = coalesce($8, entry.rank), tags = coalesce($9::text[], entry.tags),
                    done_at = case when $4 <> 'done' then null when entry.status = 'done' then entry.done_at else clock_timestamp() end where ${own}`,
-                [userId, o.value.id, o.value.projectId, o.value.status, o.value.title, o.value.text, o.value.section ?? null, o.value.rank ?? null])
+                [userId, o.value.id, o.value.projectId, o.value.status, o.value.title, o.value.text, o.value.section ?? null, o.value.rank ?? null, o.value.tags ?? null])
             : o.op === "memo"
             ? await client.query(
-                `insert into memo (id, user_id, project_id, format, text) select $2::uuid, $1, $3::uuid, $4, $5
+                `insert into memo (id, user_id, project_id, format, text, tags) select $2::uuid, $1, $3::uuid, $4, $5, coalesce($6::text[], '{}')
                  where $3::uuid is null or exists (select 1 from project where id = $3::uuid and user_id = $1)
-                 on conflict (id) do update set project_id = $3::uuid, format = $4, text = $5, updated_at = case when memo.text = $5 then memo.updated_at else clock_timestamp() end where memo.user_id = $1`,
-                [userId, o.value.id, o.value.projectId, o.value.format, o.value.text])
+                 on conflict (id) do update set project_id = $3::uuid, format = $4, text = $5, tags = coalesce($6::text[], memo.tags), updated_at = case when memo.text = $5 then memo.updated_at else clock_timestamp() end where memo.user_id = $1`,
+                [userId, o.value.id, o.value.projectId, o.value.format, o.value.text, o.value.tags ?? null])
             : await client.query(
                 `insert into comment (id, entry_id, text) select $2::uuid, entry.id, $4 from entry where entry.id = $3 and ${own}
                  on conflict (id) do update set text = excluded.text where comment.entry_id = excluded.entry_id`,

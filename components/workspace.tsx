@@ -16,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { count, journal, memoTitle, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
 import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
-import { addTag, countTags, dropTag, splitTags, tagsOf } from "@/lib/tags";
+import { countTags, dropTag, looseTags, splitTags, tagsOf, writtenTags } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { MemoPage, MemoRows } from "./memos";
@@ -120,7 +120,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
 
   // An untitled record is dropped as soon as attention moves elsewhere.
   function open(id?: string) {
-    const blank = entries.filter((e) => e.id !== id && !e.title.trim() && !e.notes.length && !e.text);
+    const blank = entries.filter((e) => e.id !== id && !e.title.trim() && !e.notes.length && !e.text && !e.tags.length);
     if (blank.length) {
       setEntries((all) => all.filter((e) => !blank.some((b) => b.id === e.id)));
       save(...blank.map((e) => ({ op: "remove", kind: "entry", id: e.id, removed: true }) as const));
@@ -142,12 +142,12 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     const target = project ?? projects[0];
     if (!target) return addProject();
     const id = crypto.randomUUID();
-    setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", rank: topRank(all), made: new Date().toISOString(), done: null, notes: [] }, ...all]);
+    setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", tags: [], rank: topRank(all), made: new Date().toISOString(), done: null, notes: [] }, ...all]);
     setOpenId(id);
   }
   function addMemo() {
     const id = crypto.randomUUID();
-    setMemos((all) => [{ id, projectId: project?.id ?? null, format: written[0]?.format ?? "markdown", text: "", updated: new Date().toISOString() }, ...all]);
+    setMemos((all) => [{ id, projectId: project?.id ?? null, format: written[0]?.format ?? "markdown", text: "", tags: [], updated: new Date().toISOString() }, ...all]);
     go("memo:" + id);
   }
   function putMemo(next: Memo) {
@@ -255,8 +255,8 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   const hits = needle
     ? [
         ...projects.filter((p) => (p.name + " " + p.about).toLowerCase().includes(needle)).map((p) => ({ id: p.id, title: p.name, note: "Проект", go: () => go(p.id) })),
-        ...entries.filter((e) => (e.title + " " + e.text + " " + e.section).toLowerCase().includes(needle)).map((e) => ({ id: e.id, title: e.title, note: projects.find((p) => p.id === e.projectId)?.name, go: () => go(e.projectId, e.id) })),
-        ...written.filter((m) => m.text.toLowerCase().includes(needle)).map((m) => ({ id: m.id, title: memoTitle(m).title, note: ["Заметка", projects.find((p) => p.id === m.projectId)?.name].filter(Boolean).join(", "), go: () => go("memo:" + m.id) })),
+        ...entries.filter((e) => [e.title, e.text, e.section, ...e.tags.map((t) => "#" + t)].join(" ").toLowerCase().includes(needle)).map((e) => ({ id: e.id, title: e.title, note: projects.find((p) => p.id === e.projectId)?.name, go: () => go(e.projectId, e.id) })),
+        ...written.filter((m) => [m.text, ...m.tags.map((t) => "#" + t)].join(" ").toLowerCase().includes(needle)).map((m) => ({ id: m.id, title: memoTitle(m).title, note: ["Заметка", projects.find((p) => p.id === m.projectId)?.name].filter(Boolean).join(", "), go: () => go("memo:" + m.id) })),
       ]
     : [];
 
@@ -408,7 +408,7 @@ function SideRow({ active, onClick, children }: { active: boolean; onClick: () =
   );
 }
 
-const bare = ({ id, projectId, status, section, title, text, rank }: Entry) => ({ id, projectId, status, section, title, text, rank });
+const bare = ({ id, projectId, status, section, title, text, tags, rank }: Entry) => ({ id, projectId, status, section, title, text, tags, rank });
 
 type RowProps = { openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
 
@@ -571,7 +571,7 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
   const controls = useDragControls();
   const lift = useLift(controls);
   const tags = tagsOf(e), inTitle = splitTags(e.title).flatMap((p) => p.tag ?? []), hidden = tags.filter((t) => !inTitle.includes(t));
-  const inNotes = open ? tagsOf({ ...e, title: "", text: "" }) : [];
+  const loose = looseTags(e), inNotes = open ? writtenTags({ ...e, title: "", text: "" }) : [];
   return (
     <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : lift.lifted ? "relative z-10 bg-card shadow-[0_0_0_1px_var(--border),0_10px_28px_#00000026]" : "hover:bg-muted/60")}>
@@ -601,8 +601,8 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
           <motion.div key="body" onAnimationComplete={() => open && body.current?.closest("li")?.scrollIntoView({ block: "nearest", behavior: "smooth" })} ref={body} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="pb-3 pl-11 pr-4">
               <Textarea aria-label="Описание" rows={1} placeholder="Описание" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
-              <TagButtons tags={tags} onTag={onTag} className="mt-3">
-                <TagPicker all={allTags} own={tags} kept={inNotes} onAdd={(t) => onChange({ ...e, text: addTag(e.text, t) })} onDrop={(t) => onChange({ ...e, title: dropTag(e.title, t), text: dropTag(e.text, t) })} className={tags.length ? "" : "-ml-3"} />
+              <TagButtons tags={loose} onTag={onTag} className="mt-3">
+                <TagPicker all={allTags} own={tags} kept={inNotes} onAdd={(t) => onChange({ ...e, tags: [...e.tags, t] })} onDrop={(t) => onChange({ ...e, tags: e.tags.filter((x) => x !== t), title: dropTag(e.title, t), text: dropTag(e.text, t) })} className={loose.length ? "" : "-ml-3"} />
               </TagButtons>
               <ul className="mt-3">
                 {e.notes.map((n) => (
