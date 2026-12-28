@@ -9,6 +9,8 @@ import { count, type Workspace } from "@/lib/data";
 import { flush, refresh } from "@/lib/sync";
 import { toFile, type ImportResult } from "@/lib/transfer";
 
+const memos = (n: number) => count(n, "заметка", "заметки", "заметок");
+const sum = (added: number, notes: number) => [added && records(added), notes && memos(notes)].filter(Boolean).join(", ");
 const records = (n: number) => count(n, "запись", "записи", "записей");
 
 /** Moves projects in and out as one file. */
@@ -17,7 +19,8 @@ export function Transfer({ onData }: { onData: (data: Workspace) => void }) {
   const [plan, setPlan] = useState<{ body: string; projects: ImportResult }>();
   const [busy, setBusy] = useState(false);
   const total = plan?.projects.reduce((n, p) => n + p.added, 0) ?? 0;
-  const fresh = plan?.projects.some((p) => !p.existing);
+  const notes = plan?.projects.reduce((n, p) => n + p.memos, 0) ?? 0;
+  const fresh = !!notes || plan?.projects.some((p) => p.kind === "new");
 
   async function send(body: string, check: boolean): Promise<ImportResult | undefined> {
     setBusy(true);
@@ -43,7 +46,7 @@ export function Transfer({ onData }: { onData: (data: Workspace) => void }) {
     setPlan(undefined);
     const data = await refresh();
     if (data) onData(data);
-    toast(`Добавлено: ${records(total)}`);
+    toast(`Добавлено: ${sum(total, notes) || records(0)}`);
   }
   async function save() {
     await flush();
@@ -57,7 +60,7 @@ export function Transfer({ onData }: { onData: (data: Workspace) => void }) {
 
   return (
     <>
-      <p className="mb-4 text-[17px] leading-relaxed">Все проекты и записи одним файлом. При импорте они добавятся к тем, что уже есть, без повторов.</p>
+      <p className="mb-4 text-[17px] leading-relaxed">Все проекты, записи и заметки одним файлом. При импорте они добавятся к тем, что уже есть, без повторов.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()} className="h-11 px-4 text-[15px]"><IconFileImport className="size-5" /> Импорт</Button>
         <Button variant="secondary" disabled={busy} onClick={save} className="h-11 px-4 text-[15px]"><IconFileExport className="size-5" /> Экспорт</Button>
@@ -76,8 +79,8 @@ export function Transfer({ onData }: { onData: (data: Workspace) => void }) {
           <ul className="max-h-[50dvh] overflow-y-auto">
             {plan?.projects.map((p, i) => (
               <li key={i} className="flex items-baseline justify-between gap-4 border-t border-border py-2.5 first:border-0">
-                <span className="min-w-0"><span className="block truncate text-[17px]">{p.name}</span><span className="text-[14px] text-muted-foreground">{p.existing ? "Проект уже есть" : "Новый проект"}{!!p.skipped && `, повторов: ${p.skipped}`}</span></span>
-                <span className="shrink-0 text-[15px] text-muted-foreground">{p.added ? records(p.added) : "Без новых записей"}</span>
+                <span className="min-w-0"><span className="block truncate text-[17px]">{p.name}</span><span className="text-[14px] text-muted-foreground">{[{ new: "Новый проект", existing: "Проект уже есть", loose: "" }[p.kind], p.skipped && `повторов: ${p.skipped}`].filter(Boolean).join(", ")}</span></span>
+                <span className="shrink-0 text-[15px] text-muted-foreground">{sum(p.added, p.memos) || "Ничего нового"}</span>
               </li>
             ))}
           </ul>

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig, motion, Reorder, useDragControls } from "motion/react";
-import { IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
+import { IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconNote, IconFilePlus, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,11 +13,12 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel
 import { Toaster } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { count, statuses, statusNames, type Entry, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
+import { count, memoTitle, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
 import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
+import { MemoPage, MemoRows } from "./memos";
 import { NoteRow } from "./note-row";
 import { LookEditor, ProjectMark, toneOf } from "./project-look";
 import { SectionSelect, SectionTitle, sectionsOf } from "./sections";
@@ -55,6 +56,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   const wide = useWide();
   const [projects, setProjects] = useState(initial.projects);
   const [entries, setEntries] = useState(initial.entries);
+  const [memos, setMemos] = useState(initial.memos);
   const [view, setView] = useState<string>();
   const [openId, setOpenId] = useState<string>();
   const [query, setQuery] = useState("");
@@ -63,6 +65,11 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
 
   const shown = view ?? (wide ? "now" : undefined);
   const project = projects.find((p) => p.id === shown);
+  const memo = shown?.startsWith("memo:") ? memos.find((m) => "memo:" + m.id === shown) : undefined;
+  // An empty note is not saved and not listed.
+  const written = memos.filter((m) => m.text.trim()).sort((a, b) => b.updated.localeCompare(a.updated));
+  const phonePage = useRef<HTMLElement>(null);
+  useEffect(() => { phonePage.current?.scrollTo(0, 0); }, [shown]);
 
   useEffect(() => {
     const back = (e: PopStateEvent) => {
@@ -89,12 +96,13 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   useEffect(() => {
     const seen = async () => {
       if (document.visibilityState === "hidden") return flushOnHide();
-      const editing = () => busy.current || document.activeElement?.matches("input, textarea");
+      const editing = () => busy.current || document.activeElement?.matches("input, textarea, [contenteditable=true]");
       if (editing()) return;
       const data = await refresh();
       if (!data || editing()) return;
       setProjects(data.projects);
       setEntries(data.entries);
+      setMemos((all) => withBlank(all, data.memos));
     };
     document.addEventListener("visibilitychange", seen);
     // Also right after opening: the last edit of the previous page may have been saved a moment after this one was read.
@@ -123,6 +131,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   function show(data: Data) {
     setProjects(data.projects);
     setEntries(data.entries);
+    setMemos((all) => withBlank(all, data.memos));
   }
   function add(at?: { section: string; status: Status }) {
     const target = project ?? projects[0];
@@ -130,6 +139,32 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     const id = crypto.randomUUID();
     setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", rank: topRank(all), made: new Date().toISOString(), notes: [] }, ...all]);
     setOpenId(id);
+  }
+  function addMemo() {
+    const id = crypto.randomUUID();
+    setMemos((all) => [{ id, projectId: project?.id ?? null, format: written[0]?.format ?? "markdown", text: "", updated: new Date().toISOString() }, ...all]);
+    go("memo:" + id);
+  }
+  function putMemo(next: Memo) {
+    const before = memos.find((m) => m.id === next.id), blank = !next.text.trim(), { updated, ...value } = next;
+    setMemos((all) => all.map((m) => (m.id === next.id ? { ...next, updated: before?.text === next.text ? updated : new Date().toISOString() } : m)));
+    if (!blank) save({ op: "memo", value });
+    // Clearing a note removes it, typing again brings it back.
+    if (blank !== !before?.text.trim()) save({ op: "remove", kind: "memo", id: next.id, removed: blank });
+  }
+  function leaveMemo(m: Memo) {
+    if (wide) go(m.projectId ?? "notes");
+    else history.back();
+  }
+  function removeMemo(m: Memo) {
+    setMemos((all) => all.filter((x) => x.id !== m.id));
+    leaveMemo(m);
+    if (!m.text.trim()) return;
+    save({ op: "remove", kind: "memo", id: m.id, removed: true });
+    toast("Заметка удалена", { action: { label: "Вернуть", onClick: () => {
+      setMemos((all) => [m, ...all]);
+      save({ op: "remove", kind: "memo", id: m.id, removed: false });
+    } } });
   }
   function putProject(next: Project) {
     setProjects((all) => (all.some((p) => p.id === next.id) ? all.map((p) => (p.id === next.id ? next : p)) : [...all, next]));
@@ -143,6 +178,8 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   function removeProject(p: Project) {
     const at = projects.indexOf(p);
     const own = entries.filter((e) => e.projectId === p.id);
+    const ownMemos = memos.filter((m) => m.projectId === p.id);
+    setMemos((all) => all.filter((m) => m.projectId !== p.id));
     setProjects((all) => all.filter((x) => x.id !== p.id));
     setEntries((all) => all.filter((e) => e.projectId !== p.id));
     save({ op: "remove", kind: "project", id: p.id, removed: true });
@@ -150,7 +187,8 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     else history.back();
     toast("Проект удалён", { action: { label: "Вернуть", onClick: () => {
       setProjects((all) => all.toSpliced(at, 0, p));
-      setEntries((all) => [...own, ...all]);
+      setEntries((all) => byRank([...own, ...all]));
+      setMemos((all) => [...ownMemos, ...all]);
       save({ op: "remove", kind: "project", id: p.id, removed: false });
     } } });
   }
@@ -208,11 +246,12 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     ? [
         ...projects.filter((p) => (p.name + " " + p.about).toLowerCase().includes(needle)).map((p) => ({ id: p.id, title: p.name, note: "Проект", go: () => go(p.id) })),
         ...entries.filter((e) => (e.title + " " + e.text + " " + e.section).toLowerCase().includes(needle)).map((e) => ({ id: e.id, title: e.title, note: projects.find((p) => p.id === e.projectId)?.name, go: () => go(e.projectId, e.id) })),
+        ...written.filter((m) => m.text.toLowerCase().includes(needle)).map((m) => ({ id: m.id, title: memoTitle(m).title, note: ["Заметка", projects.find((p) => p.id === m.projectId)?.name].filter(Boolean).join(", "), go: () => go("memo:" + m.id) })),
       ]
     : [];
 
   const page = shown && (
-    <div className="min-h-full" style={toneOf(project)} onClick={(e) => {
+    <div className="min-h-full" style={toneOf(project ?? projects.find((p) => p.id === memo?.projectId))} onClick={(e) => {
       const target = e.target as HTMLElement;
       // The project menu is rendered outside this element, but React still passes its clicks here.
       if (e.currentTarget.contains(target) && !target.closest("[data-card]")) open();
@@ -222,7 +261,15 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
           <Button variant="outline" size="icon" aria-label="Назад" onClick={() => history.back()} className="relative z-10 mb-5 size-11 rounded-full bg-card shadow-md dark:border-border dark:bg-card"><IconChevronLeft className="-ml-0.5 size-6" /></Button>
         )}
         {project ? (
-          <ProjectPage key={project.id} project={project} entries={entries.filter((e) => e.projectId === project.id)} onProject={putProject} onRemove={removeProject} rows={rowProps} />
+          <ProjectPage key={project.id} project={project} entries={entries.filter((e) => e.projectId === project.id)} onProject={putProject} onRemove={removeProject} rows={rowProps} memos={written.filter((m) => m.projectId === project.id)} onMemo={(id) => go("memo:" + id)} onAddMemo={addMemo} />
+        ) : memo ? (
+          <MemoPage key={memo.id} memo={memo} projects={projects} wide={wide} onBack={() => leaveMemo(memo)} onChange={putMemo} onDelete={() => removeMemo(memo)} />
+        ) : shown === "notes" || shown.startsWith("memo:") ? (
+          <>
+            <h2 className="mb-7 flex items-center gap-3 text-[30px] font-bold tracking-tight"><IconNote size={31} className="text-[#8a63d2]" /> Заметки</h2>
+            <MemoRows memos={written} projects={projects} onOpen={(id) => go("memo:" + id)} />
+            {!written.length && <Nothing icon={IconNote} title="Заметок пока нет">Нажмите на плюс внизу и запишите первую.</Nothing>}
+          </>
         ) : shown === "settings" ? (
           <SettingsPage me={me} onMe={setMe} onData={show} />
         ) : isList(shown) ? (
@@ -271,13 +318,18 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
                         </SideRow>
                       );
                     })}
+                    <SideRow active={wide && (shown === "notes" || !!memo && !memo.projectId)} onClick={() => go("notes")}>
+                      <IconNote className="size-[22px]! text-[#8a63d2]" />
+                      <span className="flex-1 font-semibold">Заметки</span>
+                      {!!written.length && <span className="text-muted-foreground">{written.length}</span>}
+                    </SideRow>
                   </SidebarMenu>
                 </SidebarGroup>
                 <SidebarGroup>
                   <SidebarGroupLabel className="px-2.5 text-[15px] font-semibold text-muted-foreground">Проекты</SidebarGroupLabel>
                   <SidebarMenu className="gap-0.5">
                     {projects.map((p) => (
-                      <SideRow key={p.id} active={wide && shown === p.id} onClick={() => go(p.id)}>
+                      <SideRow key={p.id} active={wide && (shown === p.id || memo?.projectId === p.id)} onClick={() => go(p.id)}>
                         <ProjectMark project={p} part={progress(entries, p.id)} size={28} />
                         <span className="flex-1 truncate">{p.name || "Новый проект"}</span>
                       </SideRow>
@@ -306,14 +358,14 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
         ) : (
           <AnimatePresence initial={false}>
             {page && (
-              <motion.main key="page" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", bounce: 0, duration: 0.4 }} className="fixed inset-0 z-20 overflow-y-auto overscroll-contain bg-background shadow-[-8px_0_30px_#0000001f]">{page}</motion.main>
+              <motion.main ref={phonePage} key="page" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", bounce: 0, duration: 0.4 }} className="fixed inset-0 z-20 overflow-y-auto overscroll-contain bg-background shadow-[-8px_0_30px_#0000001f]">{page}</motion.main>
             )}
           </AnimatePresence>
         )}
 
-        {shown && shown !== "done" && shown !== "settings" && !openHere && (
+        {shown && shown !== "done" && shown !== "settings" && !memo && !openHere && (
           <motion.div style={toneOf(project)} initial={{ scale: 0 }} animate={{ scale: 1 }} className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-30 group-has-[[data-styling]]/app:hidden md:right-8">
-            <Button size="icon" onClick={() => add()} aria-label="Новая запись" className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
+            <Button size="icon" onClick={() => (project || isList(shown) ? add() : addMemo())} aria-label={project || isList(shown) ? "Новая запись" : "Новая заметка"} className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
           </motion.div>
         )}
         <Toaster position="bottom-center" toastOptions={{ classNames: { title: "text-[15px]", actionButton: "h-9! rounded-lg! bg-transparent! px-3! text-[15px]! font-semibold! text-tone!" } }} duration={6000} mobileOffset={{ bottom: "calc(6rem + env(safe-area-inset-bottom))" }} />
@@ -321,6 +373,9 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     </MotionConfig>
   );
 }
+
+/** Fresh notes from the server, plus the one just started here: it is unknown there until something is written. */
+const withBlank = (local: Memo[], fresh: Memo[]) => [...local.filter((m) => !m.text.trim() && !fresh.some((f) => f.id === m.id)), ...fresh];
 
 function progress(entries: Entry[], id: string) {
   const own = entries.filter((e) => e.projectId === id && e.status !== "idea");
@@ -365,7 +420,7 @@ function Nothing({ icon: Icon, title, children }: { icon: TablerIcon; title: str
   );
 }
 
-function ProjectPage({ project: p, entries, onProject, onRemove, rows }: { project: Project; entries: Entry[]; onProject: (p: Project) => void; onRemove: (p: Project) => void; rows: RowProps }) {
+function ProjectPage({ project: p, entries, memos, onProject, onRemove, onMemo, onAddMemo, rows }: { memos: Memo[]; onMemo: (id: string) => void; onAddMemo: () => void; project: Project; entries: Entry[]; onProject: (p: Project) => void; onRemove: (p: Project) => void; rows: RowProps }) {
   const [styling, setStyling] = useState(!p.name);
   const sections = sectionsOf(entries);
   return (
@@ -373,7 +428,10 @@ function ProjectPage({ project: p, entries, onProject, onRemove, rows }: { proje
       <div className="flex items-center gap-3.5">
         <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-label="Изменить значок и цвет" className="size-[46px] rounded-full active:scale-90"><ProjectMark project={p} part={progress(entries, p.id)} size={46} /></Button>
         <Textarea rows={1} autoFocus={!p.name} aria-label="Название проекта" placeholder="Новый проект" maxLength={60} value={p.name} onChange={(e) => onProject({ ...p, name: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} className={cn(plain, "min-w-0 flex-1 text-[28px] font-bold leading-[1.15] tracking-tight md:text-[30px]")} />
+        <span className="flex items-center">
+        <Button variant="ghost" size="icon" onClick={onAddMemo} aria-label="Новая заметка" title="Новая заметка" className="size-11 rounded-full text-muted-foreground"><IconFilePlus className="size-[22px]" /></Button>
         <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-expanded={styling} aria-label="Оформление" title="Оформление" className="size-11 rounded-full text-muted-foreground"><IconPalette className="size-[22px]" /></Button>
+        </span>
       </div>
       <AnimatePresence initial={false}>
         {styling && (
@@ -382,12 +440,18 @@ function ProjectPage({ project: p, entries, onProject, onRemove, rows }: { proje
           </motion.div>
         )}
       </AnimatePresence>
-      <Textarea aria-label="Описание проекта" rows={1} placeholder="Заметки" value={p.about} onChange={(e) => onProject({ ...p, about: e.target.value })} className={cn(plain, "mt-2 text-[17px] leading-relaxed md:text-[17px]")} />
-      {(["doing", "planned", "idea", "done"] as Status[]).map((s) => {
+      <Textarea aria-label="Описание проекта" rows={1} placeholder="Описание" value={p.about} onChange={(e) => onProject({ ...p, about: e.target.value })} className={cn(plain, "mt-2 text-[17px] leading-relaxed md:text-[17px]")} />
+      {(["doing", "planned", "idea", "memos", "done"] as const).map((s) => {
+        if (s === "memos") return memos.length ? (
+          <section key={s} className="mt-8">
+            <h3 className="mb-1.5 border-b border-border pb-2 text-[17px] font-bold text-tone">Заметки</h3>
+            <MemoRows memos={memos} onOpen={onMemo} />
+          </section>
+        ) : null;
         const own = entries.filter((e) => e.status === s);
         return own.length ? <StatusGroup key={s} name={s === "idea" ? "Идеи" : statusNames[s]} status={s} entries={own} sections={sections} projectId={p.id} rows={rows} /> : null;
       })}
-      {!entries.length && <Nothing icon={IconBulb} title="Здесь пока пусто">Нажмите на плюс внизу и запишите первую идею.</Nothing>}
+      {!entries.length && !memos.length && <Nothing icon={IconBulb} title="Здесь пока пусто">Нажмите на плюс внизу и запишите первую идею.</Nothing>}
     </>
   );
 }
@@ -484,7 +548,7 @@ function Row({ entry: e, open, project, projects, sections, onOpen, onChange, on
         {open && (
           <motion.div key="body" onAnimationComplete={() => open && body.current?.closest("li")?.scrollIntoView({ block: "nearest", behavior: "smooth" })} ref={body} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="pb-3 pl-11 pr-4">
-              <Textarea aria-label="Описание" rows={1} placeholder="Заметки" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
+              <Textarea aria-label="Описание" rows={1} placeholder="Описание" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
               <ul className="mt-3">
                 {e.notes.map((n) => (
                   <NoteRow key={n.id} note={n} onChange={(next) => onNoteChange(e, { ...n, text: next })} onDelete={() => onNoteDelete(e, n)} />

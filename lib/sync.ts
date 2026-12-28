@@ -8,11 +8,11 @@ let sending: Promise<void> | undefined;
 let version = 0;
 let failed = false;
 
-const keyOf = (o: Op) => (o.op === "project" || o.op === "entry" ? o.op + o.value.id : o.op + o.id);
+const keyOf = (o: Op) => (o.op === "project" || o.op === "entry" || o.op === "memo" ? o.op + o.value.id : o.op + o.id);
 // A record must exist before anything that refers to it.
 // The server takes a limited number of changes at once.
 const most = 400;
-const rank = { project: 0, entry: 1, note: 2, remove: 3 };
+const rank = { project: 0, entry: 1, memo: 1, note: 2, remove: 3 };
 
 export function save(...ops: Op[]) {
   version++;
@@ -27,7 +27,9 @@ function schedule(delay: number) {
 
 const pending = () => [...queue].sort(([, a], [, b]) => rank[a.op] - rank[b.op]).slice(0, most);
 function post(ops: Op[], keepalive = false) {
-  return fetch("/api/data", { method: "POST", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify(ops) });
+  const body = JSON.stringify(ops);
+  // Browsers refuse a request that outlives the page if it is over 64 KB.
+  return fetch("/api/data", { method: "POST", keepalive: keepalive && new Blob([body]).size < 60_000, headers: { "content-type": "application/json" }, body });
 }
 
 export function flush(): Promise<void> {

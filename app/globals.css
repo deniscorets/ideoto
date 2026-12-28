@@ -135,3 +135,198 @@ input[type="search"]::-webkit-search-cancel-button {
     @apply font-sans;
   }
 }
+/* Notes: the editor and the finished Markdown page share sizes and syntax colours. */
+html {
+  --code-font: var(--font-jetbrains), ui-monospace, monospace;
+  --code-back: light-dark(#f3f5f9, #26292f);
+}
+.memo-editor .cm-editor {
+  font-size: 17px;
+  outline: none;
+}
+.memo-editor .cm-scroller {
+  font-family: inherit;
+  line-height: 1.6;
+  overflow: visible;
+}
+.memo-editor .cm-content {
+  min-height: 50dvh;
+  padding: 0;
+  caret-color: var(--tone);
+}
+.memo-editor .cm-line {
+  padding: 0;
+}
+.memo-editor .cm-placeholder {
+  color: var(--muted-foreground);
+}
+.memo-editor .cm-title {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  padding-bottom: 6px;
+}
+.memo-editor .cm-code {
+  font-family: var(--code-font);
+  font-size: 15px;
+  background: var(--code-back);
+  padding: 0 14px;
+}
+.hl-heading,
+.hl-strong {
+  font-weight: 700;
+}
+.cm-line:not(.cm-title) .hl-h1 {
+  font-size: 23px;
+}
+.cm-line:not(.cm-title) .hl-h2 {
+  font-size: 20px;
+}
+.hl-em {
+  font-style: italic;
+}
+.hl-strike {
+  text-decoration: line-through;
+}
+.hl-link {
+  color: var(--tone);
+}
+.hl-url,
+.hl-mark,
+.hl-comment {
+  color: light-dark(#6a7482, #949dab);
+}
+.hl-mark {
+  font-weight: 400;
+}
+.hl-quote {
+  color: var(--muted-foreground);
+}
+.hl-mono {
+  font-family: var(--code-font);
+  font-size: 0.9em;
+}
+.cm-code .hl-mono {
+  font-size: inherit;
+}
+.hl-comment {
+  font-style: italic;
+}
+.hl-keyword {
+  color: light-dark(#8430d6, #cc9cff);
+}
+.hl-string {
+  color: light-dark(#0f7d3c, #7fdc9f);
+}
+.hl-number {
+  color: light-dark(#bf4a00, #ffa566);
+}
+.hl-function {
+  color: light-dark(#0a62dc, #74b0ff);
+}
+.hl-type {
+  color: light-dark(#007a80, #4fdbe0);
+}
+.hl-property {
+  color: light-dark(#b01f5b, #ff9cc4);
+}
+.hl-bad {
+  color: var(--destructive);
+}
+.memo-view {
+  font-size: 17px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.memo-view > * + * {
+  margin-top: 14px;
+}
+.memo-view :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  line-height: 1.3;
+}
+.memo-view > * + :is(h1, h2, h3, h4) {
+  margin-top: 26px;
+}
+.memo-view h1 {
+  font-size: 26px;
+  letter-spacing: -0.01em;
+}
+.memo-view h2 {
+  font-size: 21px;
+}
+.memo-view h3 {
+  font-size: 18px;
+}
+/* A line break in the text stays a line break. */
+.memo-view :is(p, li) {
+  white-space: pre-line;
+}
+.memo-view :is(ul, ol) {
+  padding-left: 24px;
+  white-space: normal;
+}
+.memo-view ul {
+  list-style: disc;
+}
+.memo-view ol {
+  list-style: decimal;
+}
+.memo-view li + li,
+.memo-view li > :is(ul, ol) {
+  margin-top: 4px;
+}
+.memo-view .task-list-item {
+  list-style: none;
+  margin-left: -24px;
+}
+.memo-view .task-list-item input {
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  accent-color: var(--primary);
+}
+.memo-view a {
+  color: var(--tone);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.memo-view blockquote {
+  padding-left: 14px;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+.memo-view code {
+  font-family: var(--code-font);
+  font-size: 0.88em;
+  background: var(--code-back);
+  border-radius: 5px;
+  padding: 2px 5px;
+}
+.memo-view pre {
+  background: var(--code-back);
+  border-radius: 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  line-height: 1.55;
+}
+.memo-view pre code {
+  background: none;
+  padding: 0;
+  font-size: 15px;
+  overflow-wrap: normal;
+}
+.memo-view hr {
+  border-top: 1px solid var(--border);
+}
+.memo-table {
+  overflow-x: auto;
+}
+.memo-view :is(th, td) {
+  padding: 7px 14px 7px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: normal;
+}

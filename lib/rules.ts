@@ -5,4 +5,5 @@ export const loginHint = "От 3 до 30 знаков: латинские бук
 export const ownFile = /^\/api\/files\/[0-9a-f-]{36}$/;
 export const maxFile = 3 * 1024 * 1024;
 export const maxImport = 8 * 1024 * 1024;
+export const maxMemo = 50000;
 export const maxSection = 80;
