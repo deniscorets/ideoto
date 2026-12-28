@@ -330,3 +330,21 @@ html {
   border-bottom: 1px solid var(--border);
   overflow-wrap: normal;
 }
+
+/* Tags: --hue is set on the element, the lightness is the same for all so that they look like one family. */
+.tag-ink {
+  color: light-dark(oklch(0.48 0.13 var(--hue)), oklch(0.82 0.1 var(--hue)));
+}
+.tag-chip {
+  color: light-dark(oklch(0.42 0.12 var(--hue)), oklch(0.88 0.07 var(--hue)));
+  background: light-dark(oklch(0.945 0.04 var(--hue)), oklch(0.35 0.055 var(--hue)));
+}
+@media (hover: hover) {
+  .tag-chip:hover {
+    background: light-dark(oklch(0.91 0.06 var(--hue)), oklch(0.4 0.065 var(--hue)));
+  }
+}
+.tag-chip[aria-current] {
+  color: light-dark(#fff, oklch(0.2 0.03 var(--hue)));
+  background: light-dark(oklch(0.5 0.13 var(--hue)), oklch(0.82 0.1 var(--hue)));
+}

@@ -10,7 +10,7 @@ import { Decoration, EditorView, keymap, MatchDecorator, placeholder, ViewPlugin
 import { toast } from "sonner";
 import { highlighter } from "@/lib/highlight";
 import { maxMemo } from "@/lib/rules";
-import { isTag, tagPattern } from "@/lib/tags";
+import { isTag, tagHue, tagPattern } from "@/lib/tags";
 
 const titleLine = Decoration.line({ class: "cm-title" }), codeLine = Decoration.line({ class: "cm-code" });
 function lineLooks(view: EditorView) {
@@ -35,10 +35,9 @@ const looks = ViewPlugin.fromClass(class {
   }
 }, { decorations: (v) => v.decorations });
 
-const tagMark = Decoration.mark({ class: "hl-link" });
 const tagFinder = new MatchDecorator({ regexp: tagPattern(), decoration: (m, view, at) => {
   for (let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(view.state).resolve(at, 1); node; node = node.parent) if (/Code|URL/.test(node.name)) return null;
-  return isTag(m[1]) ? tagMark : null;
+  return isTag(m[1]) ? Decoration.mark({ class: "tag-ink", attributes: { style: `--hue: ${tagHue(m[1])}` } }) : null;
 } });
 const tagLooks = ViewPlugin.fromClass(class {
   decorations: DecorationSet;
@@ -84,10 +83,17 @@ export default function MemoEditor({ value, isMarkdown, autoFocus, onChange }: {
     return () => v.destroy();
   }, []);
   useEffect(() => { view.current?.dispatch({ effects: language.reconfigure(languageOf(isMarkdown)) }); }, [isMarkdown]);
-  // Text that came from another device.
+  // Text changed outside the editor: on another device or by the tag button.
   useEffect(() => {
     const v = view.current;
-    if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, userEvent: "sync" });
+    const old = v?.state.doc.toString();
+    if (!v || old === undefined || old === value) return;
+    // Only the part that differs is replaced, so the cursor stays where it was.
+    const most = Math.min(old.length, value.length);
+    let from = 0, end = 0;
+    while (from < most && old[from] === value[from]) from++;
+    while (end < most - from && old[old.length - 1 - end] === value[value.length - 1 - end]) end++;
+    v.dispatch({ changes: { from, to: old.length - end, insert: value.slice(from, value.length - end) }, userEvent: "sync" });
   }, [value]);
 
   return <div ref={box} className="memo-editor" />;

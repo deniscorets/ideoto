@@ -52,7 +52,7 @@ export function SectionSelect({ value, sections, onChange }: { value: string; se
   if (naming) return <NameInput value="" className="h-10 w-44 text-[15px] md:text-[15px]" onDone={(name) => { setNaming(false); if (name) onChange(name); }} />;
   return (
     <Select value={value ? "s" + value : none} onValueChange={(v) => (v === fresh ? setTimeout(() => setNaming(true)) : onChange(v === none ? "" : v.slice(1)))}>
-      <SelectTrigger aria-label="Раздел" className="h-10! min-w-0 max-w-44 border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label="Раздел" className="h-10! min-w-0 max-w-[45%] border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
       <SelectContent position="popper" align="end">
         <SelectItem value={none} className="min-h-10 px-2.5 text-[15px]">Без раздела</SelectItem>
         {sections.map((s) => <SelectItem key={s} value={"s" + s} className="min-h-10 px-2.5 text-[15px]">{s}</SelectItem>)}

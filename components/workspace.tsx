@@ -16,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { count, journal, memoTitle, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
 import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
-import { countTags, splitTags, tagsOf } from "@/lib/tags";
+import { addTag, countTags, dropTag, splitTags, tagsOf } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { MemoPage, MemoRows } from "./memos";
@@ -24,7 +24,8 @@ import { NoteRow } from "./note-row";
 import { LookEditor, ProjectMark, toneOf } from "./project-look";
 import { SectionSelect, SectionTitle, sectionsOf } from "./sections";
 import { SettingsPage } from "./settings";
-import { TagButtons, Tagged } from "./tags";
+import { TagPicker } from "./tag-picker";
+import { hueOf, TagButtons, Tagged } from "./tags";
 import { useLift } from "./use-lift";
 import { UserAvatar } from "./user-avatar";
 
@@ -37,7 +38,7 @@ const lists: Record<ListId, { name: string; status: Status; icon: TablerIcon; co
   now: { name: "В работе", status: "doing", icon: IconStarFilled, color: "text-[#f5b400]", empty: "Сейчас ничего не в работе", hint: "Поставьте записи статус «В работе», и она появится здесь." },
   planned: { name: "В планах", status: "planned", icon: IconListCheck, color: "text-[#2a8fd8]", empty: "Планов пока нет", hint: "Поставьте записи статус «В планах», и она появится здесь." },
   ideas: { name: "Идеи", status: "idea", icon: IconBulb, color: "text-[#e5644e]", empty: "Идей пока нет", hint: "Нажмите на плюс внизу и запишите первую." },
-  someday: { name: "Когда-нибудь", status: "someday", icon: IconArchive, color: "text-[#a9824a]", empty: "Ничего не отложено", hint: "Откладывайте сюда то, до чего руки дойдут нескоро: коробка рядом со статусами записи." },
+  someday: { name: "Когда-нибудь", status: "someday", icon: IconArchive, color: "text-[#a9824a]", empty: "Ничего не отложено", hint: "Откладывайте сюда то, до чего руки дойдут нескоро: выберите «Когда-нибудь» среди статусов записи." },
   done: { name: "Готово", status: "done", icon: IconCircleCheck, color: "text-[#2ea66a]", empty: "Готовых записей пока нет", hint: "Здесь соберётся всё, что вы отметите галочкой." },
 };
 const isList = (v: string): v is ListId => v in lists;
@@ -196,7 +197,9 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
       save({ op: "remove", kind: "project", id: p.id, removed: false });
     } } });
   }
+  const tags = countTags([...entries, ...written]), allTags = tags.map(([t]) => t);
   const rowProps = {
+    allTags,
     openId, projects, onOpen: open, onAdd: add,
     onPlace: (list: string[], id: string) => {
       const moved = new Map(place(entries, list, id).map((e) => [e.id, e]));
@@ -257,8 +260,6 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
       ]
     : [];
 
-  const tags = countTags([...entries, ...written]);
-
   const page = shown && (
     <div className="min-h-full" style={toneOf(project ?? projects.find((p) => p.id === memo?.projectId))} onClick={(e) => {
       const target = e.target as HTMLElement;
@@ -272,7 +273,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
         {project ? (
           <ProjectPage key={project.id} project={project} entries={entries.filter((e) => e.projectId === project.id)} onProject={putProject} onRemove={removeProject} rows={rowProps} memos={written.filter((m) => m.projectId === project.id)} onMemo={(id) => go("memo:" + id)} onAddMemo={addMemo} />
         ) : memo ? (
-          <MemoPage key={memo.id} memo={memo} projects={projects} wide={wide} onBack={() => leaveMemo(memo)} onChange={putMemo} onDelete={() => removeMemo(memo)} onTag={rowProps.onTag} />
+          <MemoPage key={memo.id} memo={memo} projects={projects} wide={wide} onBack={() => leaveMemo(memo)} onChange={putMemo} onDelete={() => removeMemo(memo)} onTag={rowProps.onTag} allTags={allTags} />
         ) : tag ? (
           <TagPage key={shown} tag={tag} entries={entries} memos={written} onMemo={(id) => go("memo:" + id)} rows={rowProps} />
         ) : shown === "notes" || shown.startsWith("memo:") ? (
@@ -409,7 +410,7 @@ function SideRow({ active, onClick, children }: { active: boolean; onClick: () =
 
 const bare = ({ id, projectId, status, section, title, text, rank }: Entry) => ({ id, projectId, status, section, title, text, rank });
 
-type RowProps = { openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void };
+type RowProps = { openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
 
 function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: RowProps }) {
   const { icon: Icon, ...l } = lists[id];
@@ -438,7 +439,7 @@ function TagPage({ tag, entries, memos, onMemo, rows }: { tag: string; entries: 
   const own = entries.filter((e) => e.id === rows.openId || tagsOf(e).includes(tag)), notes = memos.filter((m) => tagsOf(m).includes(tag));
   return (
     <>
-      <h2 className="flex items-center gap-2 text-[30px] font-bold tracking-tight"><IconHash size={31} className="shrink-0 text-tone" /> <span className="min-w-0 break-words">{tag}</span></h2>
+      <h2 style={hueOf(tag)} className="flex items-center gap-2 text-[30px] font-bold tracking-tight"><IconHash size={31} className="tag-ink shrink-0" /> <span className="min-w-0 break-words">{tag}</span></h2>
       {(["doing", "planned", "idea", "memos", "someday", "done"] as const).map((s) => {
         const list = s === "memos" ? [] : own.filter((e) => e.status === s);
         return (s === "memos" ? notes : list).length ? (
@@ -562,7 +563,7 @@ function Mark({ entry: e, onChange }: { entry: Entry; onChange: (e: Entry) => vo
   );
 }
 
-function Row({ entry: e, open, info, fixed, projects, sections, onTag, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, ref }: RowProps & {
+function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, ref }: RowProps & {
   entry: Entry; open: boolean; info: string; fixed: boolean; onStep: (by: number) => void; onDrop: () => void; ref?: React.Ref<HTMLLIElement>;
 }) {
   const [text, setText] = useState("");
@@ -570,6 +571,7 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, onOpen, o
   const controls = useDragControls();
   const lift = useLift(controls);
   const tags = tagsOf(e), inTitle = splitTags(e.title).flatMap((p) => p.tag ?? []), hidden = tags.filter((t) => !inTitle.includes(t));
+  const inNotes = open ? tagsOf({ ...e, title: "", text: "" }) : [];
   return (
     <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : lift.lifted ? "relative z-10 bg-card shadow-[0_0_0_1px_var(--border),0_10px_28px_#00000026]" : "hover:bg-muted/60")}>
@@ -588,7 +590,7 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, onOpen, o
             }} className="flex min-h-11 select-none [-webkit-touch-callout:none] min-w-0 flex-1 items-start gap-3 py-2.5 pr-4 text-left">
             <span className="min-w-0 flex-1">
               <span className={cn("block text-[18px] leading-6", e.status === "done" && "text-muted-foreground")}><Tagged text={e.title} /></span>
-              {(info || !!hidden.length) && <span className="block text-[14px] leading-5 text-muted-foreground">{info}{!!hidden.length && <span className={cn("text-tone", info && "ml-2")}>{hidden.map((t) => "#" + t).join(" ")}</span>}</span>}
+              {(info || !!hidden.length) && <span className="block text-[14px] leading-5 text-muted-foreground">{info}{!!hidden.length && <span className={cn(info && "ml-2")}><Tagged text={hidden.map((t) => "#" + t).join(" ")} /></span>}</span>}
             </span>
             {!!e.notes.length && <span aria-label={count(e.notes.length, "комментарий", "комментария", "комментариев")} className="flex items-center gap-1 text-[15px] leading-6 text-muted-foreground"><IconMessageCircle size={17} /> {e.notes.length}</span>}
           </button>
@@ -599,7 +601,9 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, onOpen, o
           <motion.div key="body" onAnimationComplete={() => open && body.current?.closest("li")?.scrollIntoView({ block: "nearest", behavior: "smooth" })} ref={body} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="pb-3 pl-11 pr-4">
               <Textarea aria-label="Описание" rows={1} placeholder="Описание" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
-              {!!tags.length && <TagButtons tags={tags} onTag={onTag} className="mt-3" />}
+              <TagButtons tags={tags} onTag={onTag} className="mt-3">
+                <TagPicker all={allTags} own={tags} kept={inNotes} onAdd={(t) => onChange({ ...e, text: addTag(e.text, t) })} onDrop={(t) => onChange({ ...e, title: dropTag(e.title, t), text: dropTag(e.text, t) })} className={tags.length ? "" : "-ml-3"} />
+              </TagButtons>
               <ul className="mt-3">
                 {e.notes.map((n) => (
                   <NoteRow key={n.id} note={n} onChange={(next) => onNoteChange(e, { ...n, text: next })} onDelete={() => onNoteDelete(e, n)} />
@@ -617,19 +621,19 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, onOpen, o
                 </InputGroup>
               </form>
             </div>
-            <div className="flex flex-wrap items-center gap-2 rounded-b-[14px] border-t border-border bg-sidebar px-3 py-2">
-              <ToggleGroup type="single" aria-label="Статус" spacing={0} value={e.status} onValueChange={(s) => s && onChange({ ...e, status: s as Status })} className="rounded-[10px] bg-secondary p-0.5">
-                {statuses.map((s) => <ToggleGroupItem key={s} value={s} aria-label={statusNames[s]} title={s === "someday" ? statusNames[s] : undefined} className="h-9 rounded-lg! px-2! sm:px-2.5! text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{s === "someday" ? <IconArchive className="size-5" /> : statusNames[s]}</ToggleGroupItem>)}
+            <div className="rounded-b-[14px] border-t border-border bg-sidebar px-3 py-2">
+              <ToggleGroup type="single" aria-label="Статус" spacing={0} value={e.status} onValueChange={(s) => s && onChange({ ...e, status: s as Status })} className="grid w-full grid-cols-3 rounded-[10px] bg-secondary p-0.5 sm:flex">
+                {statuses.map((s) => <ToggleGroupItem key={s} value={s} className="h-9 rounded-lg! px-2! sm:flex-auto last:max-sm:col-span-2 text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{statusNames[s]}</ToggleGroupItem>)}
               </ToggleGroup>
-              <span className="flex min-w-0 grow basis-64 items-center justify-end gap-1">
+              <span className="mt-1.5 flex min-w-0 items-center gap-1">
                 <SectionSelect value={e.section} sections={sections(e.projectId)} onChange={(section) => onChange({ ...e, section })} />
                 <Select value={e.projectId} onValueChange={(projectId) => onChange({ ...e, projectId, section: sections(projectId).includes(e.section) ? e.section : "" })}>
-                  <SelectTrigger aria-label="Проект" className="h-10! min-w-0 max-w-52 border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Проект" className="h-10! min-w-0 max-w-[45%] border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
                   <SelectContent position="popper" align="end">
                     {projects.map((p) => <SelectItem key={p.id} value={p.id} className="min-h-10 px-2.5 text-[15px]">{p.name || "Новый проект"}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <Button variant="ghost" size="icon" aria-label="Удалить" onClick={() => onDelete(e)} className="size-10 text-muted-foreground hover:text-destructive"><IconTrash className="size-5" /></Button>
+                <Button variant="ghost" size="icon" aria-label="Удалить" onClick={() => onDelete(e)} className="ml-auto size-10 text-muted-foreground hover:text-destructive"><IconTrash className="size-5" /></Button>
               </span>
             </div>
           </motion.div>

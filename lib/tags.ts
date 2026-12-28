@@ -5,6 +5,8 @@ export const tagPattern = () => /(?<![^\s([{,;«"'])#(\p{L}[\p{L}\p{N}_-]{0,39})
 /** `#fff` and `#1c2026` are colours. */
 export const isTag = (word: string) => !/^([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(word);
 
+const code = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
+
 /** Cuts a text into plain parts and tags. */
 export function splitTags(text: string) {
   const parts: { text: string; tag?: string }[] = [];
@@ -26,7 +28,7 @@ export function tagsOf(item: Entry | Memo): string[] {
   if (!tags) {
     const texts = "title" in item ? [item.title, item.text, ...item.notes.map((n) => n.text)] : [item.text];
     // In code `#` means something else.
-    tags = [...new Set(texts.filter((t) => t.includes("#")).flatMap((t) => splitTags(t.replace(/```[\s\S]*?(```|$)|`[^`\n]*`/g, " ")).flatMap((p) => p.tag ?? [])))];
+    tags = [...new Set(texts.filter((t) => t.includes("#")).flatMap((t) => splitTags(t.replace(code, " ")).flatMap((p) => p.tag ?? [])))];
     found.set(item, tags);
   }
   return tags;
@@ -37,4 +39,35 @@ export function countTags(items: (Entry | Memo)[]) {
   const counts = new Map<string, number>();
   for (const item of items) for (const tag of tagsOf(item)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   return [...counts].sort(([a, n], [b, m]) => m - n || a.localeCompare(b, "ru"));
+}
+
+/** Makes a tag out of what was typed, or nothing if it cannot be one. */
+export function toTag(input: string) {
+  const word = input.replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "").toLowerCase();
+  const [part, ...more] = splitTags("#" + word);
+  return more.length ? undefined : part?.tag;
+}
+/** Tags added with the button stand together on the last line. */
+export function addTag(text: string, tag: string) {
+  const body = text.trimEnd(), last = body.slice(body.lastIndexOf("\n") + 1);
+  const onlyTags = !!last && splitTags(last).every((p) => p.tag || !p.text.trim());
+  return body + (!body ? "" : onlyTags ? " " : "\n\n") + "#" + tag;
+}
+export function dropTag(text: string, tag: string) {
+  const clean = (t: string) => t.replace(tagPattern(), (all, word: string) => (word.toLowerCase() === tag && isTag(word) ? "\0" : all)).replace(/[ \t]*\0/g, "");
+  let out = "", at = 0;
+  for (const m of text.matchAll(code)) {
+    out += clean(text.slice(at, m.index)) + m[0];
+    at = m.index + m[0].length;
+  }
+  out += clean(text.slice(at));
+  return out === text ? text : out.trimEnd();
+}
+
+const hues = [22, 50, 85, 130, 160, 195, 235, 265, 300, 345];
+/** The colour of a tag comes from its name, so it is the same everywhere. Used with the `tag-ink` and `tag-chip` classes. */
+export function tagHue(tag: string) {
+  let n = 2166136261;
+  for (const c of tag.toLowerCase()) n = Math.imul(n ^ c.codePointAt(0)!, 16777619);
+  return hues[((n ^ (n >>> 15)) >>> 0) % hues.length];
 }

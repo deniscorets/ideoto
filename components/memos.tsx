@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { memoTitle, when, type Memo, type Project } from "@/lib/data";
-import { tagsOf } from "@/lib/tags";
+import { addTag, dropTag, tagsOf } from "@/lib/tags";
+import { TagPicker } from "./tag-picker";
 import { TagButtons, Tagged } from "./tags";
 
 // The editor is large, so it is loaded when the first note is opened.
@@ -36,9 +37,10 @@ export function MemoRows({ memos, projects, onOpen }: { memos: Memo[]; projects?
 }
 
 const alone = "-";
-export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, onTag }: { memo: Memo; projects: Project[]; wide: boolean; onBack: () => void; onChange: (m: Memo) => void; onDelete: () => void; onTag: (tag: string) => void }) {
+export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, onTag, allTags }: { memo: Memo; projects: Project[]; wide: boolean; onBack: () => void; onChange: (m: Memo) => void; onDelete: () => void; onTag: (tag: string) => void; allTags: string[] }) {
   const [reading, setReading] = useState(false);
   const [fresh] = useState(!m.text);
+  const tags = tagsOf(m);
   const isMarkdown = m.format === "markdown", read = reading && isMarkdown;
   return (
     <article>
@@ -49,6 +51,7 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, 
         </ToggleGroup>
         {isMarkdown && <Button variant="ghost" onClick={() => setReading(!reading)} className="h-10 px-2.5 text-[15px] font-normal">{read ? <><IconPencil className="size-5" /> Править</> : <><IconEye className="size-5" /> Просмотр</>}</Button>}
         <span className="flex min-w-0 grow items-center justify-end gap-1">
+          <TagPicker all={allTags} own={tags} onAdd={(t) => onChange({ ...m, text: addTag(m.text, t) })} onDrop={(t) => onChange({ ...m, text: dropTag(m.text, t) })} className="min-[820px]:h-10 min-[820px]:text-[15px]" />
           <Select value={m.projectId ?? alone} onValueChange={(id) => onChange({ ...m, projectId: id === alone ? null : id })}>
             <SelectTrigger aria-label="Проект" className="h-10! min-w-0 max-w-52 border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
             <SelectContent position="popper" align="end">
@@ -60,7 +63,7 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, 
         </span>
       </div>
       {read ? <MemoView text={m.text} onTag={onTag} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} isMarkdown={isMarkdown} autoFocus={fresh} onChange={(text) => onChange({ ...m, text })} />}
-      {!!tagsOf(m).length && <TagButtons tags={tagsOf(m)} onTag={onTag} className="mt-8 border-t border-border pt-4" />}
+      {!!tags.length && <TagButtons tags={tags} onTag={onTag} className="mt-8 border-t border-border pt-4" />}
     </article>
   );
 }
