@@ -1,0 +1,485 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconMessageCircle, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/sidebar";
+import { Toaster } from "@/components/ui/sonner";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { count, statuses, statusNames, when, type Entry, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
+import { flushOnHide, refresh, save } from "@/lib/sync";
+import { cn } from "@/lib/utils";
+import { Logo } from "./logo";
+import { LookEditor, ProjectMark, toneOf } from "./project-look";
+import { SectionSelect, SectionTitle, sectionsOf } from "./sections";
+import { SettingsPage } from "./settings";
+import { UserAvatar } from "./user-avatar";
+
+// Text that is edited in place, without a field around it.
+const plain = "min-h-0 resize-none rounded-none border-0 p-0 focus-visible:ring-0 dark:bg-transparent";
+const spring = { type: "spring", bounce: 0.1, duration: 0.42 } as const;
+
+type ListId = "now" | "ideas" | "done";
+const lists: Record<ListId, { name: string; status: Status; icon: TablerIcon; color: string; empty: string; hint: string }> = {
+  now: { name: "В работе", status: "doing", icon: IconStarFilled, color: "text-[#f5b400]", empty: "Сейчас ничего не в работе", hint: "Поставьте записи статус «В работе», и она появится здесь." },
+  ideas: { name: "Идеи", status: "idea", icon: IconBulb, color: "text-[#e5644e]", empty: "Идей пока нет", hint: "Нажмите на плюс внизу и запишите первую." },
+  done: { name: "Готово", status: "done", icon: IconCircleCheck, color: "text-[#2ea66a]", empty: "Готовых записей пока нет", hint: "Здесь соберётся всё, что вы отметите галочкой." },
+};
+const isList = (v: string): v is ListId => v in lists;
+
+const wideQuery = "(min-width: 820px)";
+function useWide() {
+  return useSyncExternalStore(
+    (done) => {
+      const m = matchMedia(wideQuery);
+      m.addEventListener("change", done);
+      return () => m.removeEventListener("change", done);
+    },
+    () => matchMedia(wideQuery).matches,
+    () => true,
+  );
+}
+
+export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }) {
+  const wide = useWide();
+  const [projects, setProjects] = useState(initial.projects);
+  const [entries, setEntries] = useState(initial.entries);
+  const [view, setView] = useState<string>();
+  const [openId, setOpenId] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [me, setMe] = useState(signedIn);
+  const search = useRef<HTMLInputElement>(null);
+
+  const shown = view ?? (wide ? "now" : undefined);
+  const project = projects.find((p) => p.id === shown);
+
+  useEffect(() => {
+    const back = (e: PopStateEvent) => {
+      setOpenId(undefined);
+      setView(e.state?.view);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setOpenId(undefined);
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        search.current?.focus();
+      }
+    };
+    addEventListener("popstate", back);
+    addEventListener("keydown", key);
+    return () => {
+      removeEventListener("popstate", back);
+      removeEventListener("keydown", key);
+    };
+  }, []);
+  // Changes made on another device appear when the app comes back to the front.
+  const busy = useRef(false);
+  useEffect(() => { busy.current = !!openId; }, [openId]);
+  useEffect(() => {
+    const seen = async () => {
+      if (document.visibilityState === "hidden") return flushOnHide();
+      const editing = () => busy.current || document.activeElement?.matches("input, textarea");
+      if (editing()) return;
+      const data = await refresh();
+      if (!data || editing()) return;
+      setProjects(data.projects);
+      setEntries(data.entries);
+    };
+    document.addEventListener("visibilitychange", seen);
+    // Also right after opening: the last edit of the previous page may have been saved a moment after this one was read.
+    const first = setTimeout(seen, 400);
+    return () => {
+      clearTimeout(first);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, []);
+
+  // An untitled record is dropped as soon as attention moves elsewhere.
+  function open(id?: string) {
+    const blank = entries.filter((e) => e.id !== id && !e.title.trim() && !e.notes.length && !e.text);
+    if (blank.length) {
+      setEntries((all) => all.filter((e) => !blank.some((b) => b.id === e.id)));
+      save(...blank.map((e) => ({ op: "remove", kind: "entry", id: e.id, removed: true }) as const));
+    }
+    setOpenId(id);
+  }
+  function go(next: string, entry?: string) {
+    if (next !== view) history.pushState({ view: next }, "");
+    setView(next);
+    open(entry);
+    setQuery("");
+  }
+  function show(data: Data) {
+    setProjects(data.projects);
+    setEntries(data.entries);
+  }
+  function add() {
+    const target = project ?? projects[0];
+    if (!target) return addProject();
+    const id = crypto.randomUUID();
+    setEntries((all) => [{ id, projectId: target.id, status: shown && isList(shown) ? lists[shown].status : "idea", section: "", title: "", text: "", notes: [] }, ...all]);
+    setOpenId(id);
+  }
+  function putProject(next: Project) {
+    setProjects((all) => (all.some((p) => p.id === next.id) ? all.map((p) => (p.id === next.id ? next : p)) : [...all, next]));
+    save({ op: "project", value: next });
+  }
+  function addProject() {
+    const id = crypto.randomUUID();
+    putProject({ id, name: "", about: "", icon: "box", color: "blue" });
+    go(id);
+  }
+  function removeProject(p: Project) {
+    const at = projects.indexOf(p);
+    const own = entries.filter((e) => e.projectId === p.id);
+    setProjects((all) => all.filter((x) => x.id !== p.id));
+    setEntries((all) => all.filter((e) => e.projectId !== p.id));
+    save({ op: "remove", kind: "project", id: p.id, removed: true });
+    if (wide) setView("now");
+    else history.back();
+    toast("Проект удалён", { action: { label: "Вернуть", onClick: () => {
+      setProjects((all) => all.toSpliced(at, 0, p));
+      setEntries((all) => [...own, ...all]);
+      save({ op: "remove", kind: "project", id: p.id, removed: false });
+    } } });
+  }
+  const rowProps = {
+    openId, projects, onOpen: open,
+    sections: (projectId: string) => sectionsOf(entries.filter((e) => e.projectId === projectId)),
+    onRename: (projectId: string, from: string, to: string) => {
+      const next = entries.map((e) => (e.projectId === projectId && e.section === from ? { ...e, section: to } : e));
+      setEntries(next);
+      save(...next.filter((e, i) => e !== entries[i]).map(({ id, projectId: at, status, section, title, text }) => ({ op: "entry", value: { id, projectId: at, status, section, title, text } }) as const));
+    },
+    onChange: ({ notes, ...value }: Entry) => {
+      setEntries((all) => all.map((e) => (e.id === value.id ? { ...value, notes } : e)));
+      save({ op: "entry", value });
+    },
+    onNote: ({ notes, ...value }: Entry, text: string) => {
+      const note = { id: crypto.randomUUID(), text, at: new Date().toISOString() };
+      setEntries((all) => all.map((e) => (e.id === value.id ? { ...e, notes: [...notes, note] } : e)));
+      save({ op: "entry", value }, { op: "note", entryId: value.id, id: note.id, text });
+    },
+    onDelete: (entry: Entry) => {
+      setEntries((all) => all.filter((e) => e.id !== entry.id));
+      setOpenId(undefined);
+      const at = entries.indexOf(entry);
+      save({ op: "remove", kind: "entry", id: entry.id, removed: true });
+      toast("Запись удалена", { action: { label: "Вернуть", onClick: () => {
+        setEntries((all) => all.toSpliced(at, 0, entry));
+        save({ op: "remove", kind: "entry", id: entry.id, removed: false });
+      } } });
+    },
+  };
+
+  // A record can leave the current list while open, for example after a status change.
+  const openHere = entries.some((e) => e.id === openId && (project ? e.projectId === project.id : shown && isList(shown) && e.status === lists[shown].status));
+
+  const needle = query.trim().toLowerCase();
+  const hits = needle
+    ? [
+        ...projects.filter((p) => (p.name + " " + p.about).toLowerCase().includes(needle)).map((p) => ({ id: p.id, title: p.name, note: "Проект", go: () => go(p.id) })),
+        ...entries.filter((e) => (e.title + " " + e.text + " " + e.section).toLowerCase().includes(needle)).map((e) => ({ id: e.id, title: e.title, note: projects.find((p) => p.id === e.projectId)?.name, go: () => go(e.projectId, e.id) })),
+      ]
+    : [];
+
+  const page = shown && (
+    <div className="min-h-full" style={toneOf(project)} onClick={(e) => {
+      const target = e.target as HTMLElement;
+      // The project menu is rendered outside this element, but React still passes its clicks here.
+      if (e.currentTarget.contains(target) && !target.closest("[data-card]")) open();
+    }}>
+      <div className="mx-auto max-w-[720px] px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))] md:px-10 md:pt-14">
+        {!wide && (
+          <Button variant="outline" size="icon" aria-label="Назад" onClick={() => history.back()} className="relative z-10 mb-5 size-11 rounded-full bg-card shadow-md dark:border-border dark:bg-card"><IconChevronLeft className="-ml-0.5 size-6" /></Button>
+        )}
+        {project ? (
+          <ProjectPage key={project.id} project={project} entries={entries.filter((e) => e.projectId === project.id)} onProject={putProject} onRemove={removeProject} rows={rowProps} />
+        ) : shown === "settings" ? (
+          <SettingsPage me={me} onMe={setMe} onData={show} />
+        ) : isList(shown) ? (
+          <ListPage key={shown} id={shown} entries={entries} rows={rowProps} />
+        ) : null}
+      </div>
+    </div>
+  );
+
+  return (
+    <MotionConfig reducedMotion="user" transition={spring}>
+      <SidebarProvider style={{ "--sidebar-width": "290px" } as React.CSSProperties} className="group/app h-dvh min-h-0 overflow-hidden bg-background">
+        <Sidebar collapsible="none" role="navigation" aria-label="Разделы" className="w-full shrink-0 bg-background min-[820px]:w-(--sidebar-width) min-[820px]:bg-sidebar">
+          <SidebarHeader className="gap-3 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] min-[820px]:px-3">
+            <h1 className="flex items-center gap-3 px-1 pt-1 text-[28px] font-bold tracking-tight min-[820px]:gap-2.5 min-[820px]:text-lg"><Logo className="size-10 rounded-[10px] min-[820px]:size-7 min-[820px]:rounded-[7px]" /> Ideoto</h1>
+            <InputGroup className="h-11 border-transparent bg-secondary min-[820px]:h-9 dark:bg-secondary">
+              <InputGroupAddon><IconSearch className="size-[18px]" /></InputGroupAddon>
+              <InputGroupInput ref={search} type="search" aria-label="Поиск" placeholder="Поиск" value={query} onChange={(e) => setQuery(e.target.value)} className="text-[17px] md:text-[17px] min-[820px]:text-[15px]" />
+              <InputGroupAddon align="inline-end" className="hidden font-normal min-[820px]:flex">⌘K</InputGroupAddon>
+            </InputGroup>
+          </SidebarHeader>
+          <SidebarContent className="px-2 min-[820px]:px-1">
+            {needle ? (
+              <SidebarGroup>
+                <SidebarMenu aria-label="Результаты">
+                  {hits.map((h) => (
+                    <SidebarMenuItem key={h.id}>
+                      <SidebarMenuButton onClick={h.go} className="h-auto flex-col items-start gap-0 px-2.5"><span className="max-w-full truncate text-[17px] min-[820px]:text-[15px]">{h.title}</span><span className="text-sm text-muted-foreground">{h.note}</span></SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+                {!hits.length && <p className="px-2.5 py-2 text-muted-foreground">Ничего не нашлось</p>}
+              </SidebarGroup>
+            ) : (
+              <>
+                <SidebarGroup>
+                  <SidebarMenu className="gap-0.5">
+                    {(Object.keys(lists) as ListId[]).map((id) => {
+                      const { icon: Icon, ...l } = lists[id];
+                      const n = entries.filter((e) => e.status === l.status).length;
+                      return (
+                        <SideRow key={id} active={wide && shown === id} onClick={() => go(id)}>
+                          <Icon className={cn("size-[22px]!", l.color)} />
+                          <span className="flex-1 font-semibold">{l.name}</span>
+                          {id !== "done" && !!n && <span className="text-muted-foreground">{n}</span>}
+                        </SideRow>
+                      );
+                    })}
+                  </SidebarMenu>
+                </SidebarGroup>
+                <SidebarGroup>
+                  <SidebarGroupLabel className="px-2.5 text-[15px] font-semibold text-muted-foreground">Проекты</SidebarGroupLabel>
+                  <SidebarMenu className="gap-0.5">
+                    {projects.map((p) => (
+                      <SideRow key={p.id} active={wide && shown === p.id} onClick={() => go(p.id)}>
+                        <ProjectMark project={p} part={progress(entries, p.id)} size={28} />
+                        <span className="flex-1 truncate">{p.name || "Новый проект"}</span>
+                      </SideRow>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroup>
+              </>
+            )}
+          </SidebarContent>
+          <SidebarFooter className="px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] min-[820px]:px-3">
+            <Button variant="ghost" onClick={addProject} className="h-12 justify-start gap-2.5 px-2.5 text-[17px] font-normal text-tone hover:text-tone min-[820px]:h-10 min-[820px]:text-[15px]"><IconPlus className="size-5" /> Новый проект</Button>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={wide && shown === "settings"} onClick={() => go("settings")} aria-label={`Настройки: ${me.name}`} className="h-13 gap-3 px-2.5 data-active:font-normal min-[820px]:h-11">
+                  <UserAvatar name={me.name} image={me.image} size={32} />
+                  <span className="flex-1 truncate text-[17px] min-[820px]:text-[15px]">{me.name}</span>
+                  <IconSettings className="size-[21px]! text-muted-foreground" />
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarFooter>
+        </Sidebar>
+
+        {wide ? (
+          <main key={shown} className="relative min-w-0 flex-1 overflow-y-auto">{page}</main>
+        ) : (
+          <AnimatePresence initial={false}>
+            {page && (
+              <motion.main key="page" initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", bounce: 0, duration: 0.4 }} className="fixed inset-0 z-20 overflow-y-auto overscroll-contain bg-background shadow-[-8px_0_30px_#0000001f]">{page}</motion.main>
+            )}
+          </AnimatePresence>
+        )}
+
+        {shown && shown !== "done" && shown !== "settings" && !openHere && (
+          <motion.div style={toneOf(project)} initial={{ scale: 0 }} animate={{ scale: 1 }} className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-30 group-has-[[data-styling]]/app:hidden md:right-8">
+            <Button size="icon" onClick={add} aria-label="Новая запись" className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
+          </motion.div>
+        )}
+        <Toaster position="bottom-center" toastOptions={{ classNames: { title: "text-[15px]", actionButton: "h-9! rounded-lg! bg-transparent! px-3! text-[15px]! font-semibold! text-tone!" } }} duration={6000} mobileOffset={{ bottom: "calc(6rem + env(safe-area-inset-bottom))" }} />
+      </SidebarProvider>
+    </MotionConfig>
+  );
+}
+
+function progress(entries: Entry[], id: string) {
+  const own = entries.filter((e) => e.projectId === id && e.status !== "idea");
+  return own.length ? own.filter((e) => e.status === "done").length / own.length : 0;
+}
+
+function SideRow({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton isActive={active} aria-current={active ? "page" : undefined} onClick={onClick} className="h-12 gap-3 px-2.5 text-[18px] data-active:font-normal min-[820px]:h-9 min-[820px]:gap-2.5 min-[820px]:text-[15px] [&_svg]:size-auto">{children}</SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+type RowProps = { openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void };
+
+function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: RowProps }) {
+  const { icon: Icon, ...l } = lists[id];
+  const [limit, setLimit] = useState(50);
+  const own = entries.filter((e) => e.status === l.status);
+  return (
+    <>
+      <h2 className="mb-7 flex items-center gap-3 text-[30px] font-bold tracking-tight"><Icon size={31} className={l.color} /> {l.name}</h2>
+      <Rows entries={own.slice(0, limit)} {...rows} withProject />
+      {own.length > limit && <Button variant="secondary" className="mt-4 h-11 w-full text-[15px]" onClick={() => setLimit(limit + 100)}>Показать ещё</Button>}
+      {!own.length && (rows.projects.length ? <Nothing icon={Icon} title={l.empty}>{l.hint}</Nothing> : <Nothing icon={IconBulb} title="Начните с проекта">Нажмите на «Новый проект» и дайте ему имя. Идеи и фичи живут внутри проектов.</Nothing>)}
+    </>
+  );
+}
+
+function Nothing({ icon: Icon, title, children }: { icon: TablerIcon; title: string; children: React.ReactNode }) {
+  return (
+    <Empty className="mt-10">
+      <EmptyHeader>
+        <EmptyMedia variant="icon" className="size-12 text-tone"><Icon className="size-6" /></EmptyMedia>
+        <EmptyTitle className="text-[17px]">{title}</EmptyTitle>
+        <EmptyDescription className="text-[15px]">{children}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function ProjectPage({ project: p, entries, onProject, onRemove, rows }: { project: Project; entries: Entry[]; onProject: (p: Project) => void; onRemove: (p: Project) => void; rows: RowProps }) {
+  const [styling, setStyling] = useState(!p.name);
+  const sections = sectionsOf(entries);
+  return (
+    <>
+      <div className="flex items-center gap-3.5">
+        <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-label="Изменить значок и цвет" className="size-[46px] rounded-full active:scale-90"><ProjectMark project={p} part={progress(entries, p.id)} size={46} /></Button>
+        <Textarea rows={1} autoFocus={!p.name} aria-label="Название проекта" placeholder="Новый проект" maxLength={60} value={p.name} onChange={(e) => onProject({ ...p, name: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} className={cn(plain, "min-w-0 flex-1 text-[28px] font-bold leading-[1.15] tracking-tight md:text-[30px]")} />
+        <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-expanded={styling} aria-label="Оформление" title="Оформление" className="size-11 rounded-full text-muted-foreground"><IconPalette className="size-[22px]" /></Button>
+      </div>
+      <AnimatePresence initial={false}>
+        {styling && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="-mx-3 overflow-hidden px-3 pb-1">
+            <div data-styling className="mb-3 mt-4 rounded-[14px] bg-card shadow-[0_0_0_1px_var(--border),0_2px_6px_#0000000d]"><LookEditor project={p} onChange={onProject} onDone={() => setStyling(false)} onRemove={() => onRemove(p)} /></div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <Textarea aria-label="Описание проекта" rows={1} placeholder="Заметки" value={p.about} onChange={(e) => onProject({ ...p, about: e.target.value })} className={cn(plain, "mt-2 text-[17px] leading-relaxed md:text-[17px]")} />
+      {(["doing", "planned", "idea", "done"] as Status[]).map((s) => {
+        const own = entries.filter((e) => e.status === s);
+        return own.length ? <StatusGroup key={s} name={s === "idea" ? "Идеи" : statusNames[s]} folds={s === "done"} entries={own} sections={sections} projectId={p.id} rows={rows} /> : null;
+      })}
+      {!entries.length && <Nothing icon={IconBulb} title="Здесь пока пусто">Нажмите на плюс внизу и запишите первую идею.</Nothing>}
+    </>
+  );
+}
+
+/** Records of one status under their section headings. A long list of finished ones starts folded. */
+function StatusGroup({ name, folds, entries, sections, projectId, rows }: { name: string; folds: boolean; entries: Entry[]; sections: string[]; projectId: string; rows: RowProps }) {
+  const [wanted, setWanted] = useState<boolean>();
+  const title = "mb-1.5 border-b border-border pb-2 text-[17px] font-bold text-tone";
+  const shown = !folds || (wanted ?? entries.length <= 10) || entries.some((e) => e.id === rows.openId);
+  return (
+    <section className="mt-8">
+      <h3 className={title}>
+        {folds ? (
+          <button aria-expanded={shown} onClick={() => setWanted(!shown)} className="-my-2 flex w-full items-center gap-2 py-2 text-left">
+            <span className="flex-1">{name} <span className="ml-1 font-normal text-muted-foreground">{entries.length}</span></span>
+            <IconChevronDown className={cn("size-5 text-muted-foreground transition-transform", shown && "rotate-180")} />
+          </button>
+        ) : name}
+      </h3>
+      {shown && ["", ...sections].map((s) => {
+        const own = entries.filter((e) => e.section === s);
+        return own.length ? (
+          <div key={s}>
+            {s && <SectionTitle name={s} onRename={(to) => rows.onRename(projectId, s, to)} />}
+            <Rows entries={own} {...rows} />
+          </div>
+        ) : null;
+      })}
+    </section>
+  );
+}
+
+function Rows({ entries, withProject, openId, projects, sections, onRename, onOpen, onChange, onNote, onDelete }: RowProps & { entries: Entry[]; withProject?: boolean }) {
+  return (
+    <ul>
+      <AnimatePresence initial={false} mode="popLayout">
+        {entries.map((e) => (
+          <Row key={e.id} entry={e} open={openId === e.id} projects={projects} project={withProject ? projects.find((p) => p.id === e.projectId)?.name : undefined} onOpen={onOpen} onChange={onChange} onNote={onNote} onDelete={onDelete} sections={sections} onRename={onRename} />
+        ))}
+      </AnimatePresence>
+    </ul>
+  );
+}
+
+function Mark({ entry: e, onChange }: { entry: Entry; onChange: (e: Entry) => void }) {
+  if (e.status === "idea") return <span className="grid size-11 shrink-0 place-items-center"><IconBulb role="img" aria-label="Идея" size={21} className="text-[#e5644e]" /></span>;
+  const done = e.status === "done";
+  return (
+    <Checkbox checked={done} aria-label={"Готово: " + e.title} onClick={(ev) => ev.stopPropagation()} onCheckedChange={(on) => onChange({ ...e, status: on ? "done" : "planned" })} className="m-3 size-5 rounded-[6px] border-[1.6px] after:-inset-x-3 dark:bg-transparent" />
+  );
+}
+
+function Row({ entry: e, open, project, projects, sections, onOpen, onChange, onNote, onDelete, ref }: Omit<RowProps, "openId"> & {
+  entry: Entry; open: boolean; project?: string; ref?: React.Ref<HTMLLIElement>;
+}) {
+  const [text, setText] = useState("");
+  const body = useRef<HTMLDivElement>(null);
+  return (
+    <motion.li ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : "hover:bg-muted/60")}>
+      <div className="flex items-start">
+        <Mark entry={e} onChange={onChange} />
+        {open ? (
+          <Textarea autoFocus={!e.title} aria-label="Название" rows={1} placeholder="Новая запись" value={e.title} onChange={(ev) => onChange({ ...e, title: ev.target.value.replace(/\n/g, " ") })}
+            onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); onOpen(); } }} className={cn(plain, "min-w-0 flex-1 py-2.5 pr-4 text-[18px] font-semibold leading-6 md:text-[18px]")} />
+        ) : (
+          <button onClick={(ev) => { ev.stopPropagation(); onOpen(e.id); }} className="flex min-h-11 min-w-0 flex-1 items-start gap-3 py-2.5 pr-4 text-left">
+            <span className="min-w-0 flex-1">
+              <span className={cn("block text-[18px] leading-6", e.status === "done" && "text-muted-foreground")}>{e.title}</span>
+              {project && <span className="block text-[14px] leading-5 text-muted-foreground">{project}</span>}
+            </span>
+            {!!e.notes.length && <span aria-label={count(e.notes.length, "комментарий", "комментария", "комментариев")} className="flex items-center gap-1 text-[15px] leading-6 text-muted-foreground"><IconMessageCircle size={17} /> {e.notes.length}</span>}
+          </button>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div key="body" onAnimationComplete={() => open && body.current?.closest("li")?.scrollIntoView({ block: "nearest", behavior: "smooth" })} ref={body} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <div className="pb-3 pl-11 pr-4">
+              <Textarea aria-label="Описание" rows={1} placeholder="Заметки" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
+              <ul className="mt-3">
+                {e.notes.map((n) => (
+                  <li key={n.id} className="border-t border-border py-2.5"><p className="text-[17px] leading-snug">{n.text}</p><time className="text-[14px] text-muted-foreground">{when(n.at)}</time></li>
+                ))}
+              </ul>
+              <form className="border-t border-border pt-3" onSubmit={(ev) => {
+                ev.preventDefault();
+                if (!text.trim()) return;
+                onNote(e, text.trim());
+                setText("");
+              }}>
+                <InputGroup className="h-11 rounded-full border-border dark:bg-transparent">
+                  <InputGroupInput aria-label="Комментарий" placeholder="Комментарий" value={text} onChange={(ev) => setText(ev.target.value)} className="h-full pl-4! text-[17px] md:text-[17px]" />
+                  {text.trim() && <InputGroupAddon align="inline-end" className="pr-2.5"><InputGroupButton type="submit" variant="default" size="icon-sm" aria-label="Отправить" className="rounded-full"><IconArrowUp className="size-[18px]" /></InputGroupButton></InputGroupAddon>}
+                </InputGroup>
+              </form>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 rounded-b-[14px] border-t border-border bg-sidebar px-3 py-2">
+              <ToggleGroup type="single" aria-label="Статус" spacing={0} value={e.status} onValueChange={(s) => s && onChange({ ...e, status: s as Status })} className="rounded-[10px] bg-secondary p-0.5">
+                {statuses.map((s) => <ToggleGroupItem key={s} value={s} className="h-9 rounded-lg! px-2.5! text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{statusNames[s]}</ToggleGroupItem>)}
+              </ToggleGroup>
+              <span className="flex min-w-0 grow basis-64 items-center justify-end gap-1">
+                <SectionSelect value={e.section} sections={sections(e.projectId)} onChange={(section) => onChange({ ...e, section })} />
+                <Select value={e.projectId} onValueChange={(projectId) => onChange({ ...e, projectId, section: sections(projectId).includes(e.section) ? e.section : "" })}>
+                  <SelectTrigger aria-label="Проект" className="h-10! min-w-0 max-w-52 border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
+                  <SelectContent position="popper" align="end">
+                    {projects.map((p) => <SelectItem key={p.id} value={p.id} className="min-h-10 px-2.5 text-[15px]">{p.name || "Новый проект"}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Button variant="ghost" size="icon" aria-label="Удалить" onClick={() => onDelete(e)} className="size-10 text-muted-foreground hover:text-destructive"><IconTrash className="size-5" /></Button>
+              </span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.li>
+  );
+}

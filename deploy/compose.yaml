@@ -1,0 +1,57 @@
+# Ideoto on a server. Settings come from deploy/.env, see .env.example.
+name: ideoto-prod
+services:
+  app:
+    image: deniscorets/ideoto:${VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://ideoto:${POSTGRES_PASSWORD}@db:5432/ideoto
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set it in .env}
+      APP_URL: ${APP_URL:-https://${DOMAIN:?set it in .env}}
+      SETUP_CODE: ${SETUP_CODE:?set it in .env}
+    ports:
+      - "${BIND:-127.0.0.1}:${PORT:-4300}:3000"
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ideoto
+      POSTGRES_DB: ideoto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ideoto"]
+      interval: 5s
+      retries: 10
+
+  # A copy of the database every night, the last 14 are kept in deploy/backups.
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ideoto
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        sleep 60
+        while true; do
+          f=/backups/ideoto-$$(date +%F).dump
+          pg_dump -Fc ideoto > $$f.part && mv $$f.part $$f
+          ls -1 /backups/ideoto-*.dump | sort -r | tail -n +15 | xargs -r rm --
+          sleep 86400
+        done
+
+volumes:
+  data:
