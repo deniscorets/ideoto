@@ -69,7 +69,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           docker run --rm -v "$PWD:/app:ro" fedora:latest bash -c '
-            dnf install -yq hicolor-icon-theme adwaita-icon-theme gtk4 python3-gobject gobject-introspection >/dev/null && rpm -i --nodeps --noscripts /app/build/dist/ideoto.rpm && python3 /app/test/icon.py'
+            dnf install -yq hicolor-icon-theme adwaita-icon-theme gtk4 python3-gobject gobject-introspection >/dev/null && rpm -i --nodeps --noscripts --nosignature /app/build/dist/ideoto.rpm && python3 /app/test/icon.py'
         working-directory: desktop
       - name: The app
         run: |
