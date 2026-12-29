@@ -91,17 +91,17 @@ Next.js, React, Tailwind, shadcn/ui, Tabler Icons, Postgres и better-auth. Ну
 Номер состоит из трёх цифр от 0 до 9: после `0.1.9` идёт `0.2.0`, после `0.9.9` идёт `1.0.0`.
 
 ```sh
-npm version 0.2.1 --no-git-tag-version      # номер один для сервера и приложений
-git commit -am "Ideoto 0.2.1" && git tag v0.2.1 && git push origin main v0.2.1
+npm version 0.2.2 --no-git-tag-version      # номер один для сервера и приложений
+git commit -am "Ideoto 0.2.2" && git tag v0.2.2 && git push origin main v0.2.2
 mac/build.sh && mac/pack.sh                 # Ideoto.zip и Ideoto.dmg
 deploy/bundle.sh                            # ideoto-server.tar.gz
-docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.1 -t deniscorets/ideoto:latest .
+docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.2 -t deniscorets/ideoto:latest .
 
 # Windows и Linux собирает и проверяет GitHub, когда приходит тег
-gh run watch $(gh run list -w desktop -b v0.2.1 -L 1 --json databaseId -q '.[0].databaseId') --exit-status
-rm -rf desktop/build/release && gh run download $(gh run list -w desktop -b v0.2.1 -L 1 --json databaseId -q '.[0].databaseId') -p 'release-*' -D desktop/build/release
+gh run watch $(gh run list -w desktop -b v0.2.2 -L 1 --json databaseId -q '.[0].databaseId') --exit-status
+rm -rf desktop/build/release && gh run download $(gh run list -w desktop -b v0.2.2 -L 1 --json databaseId -q '.[0].databaseId') -p 'release-*' -D desktop/build/release
 
-gh release create v0.2.1 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz desktop/build/release/*/* --title "Ideoto 0.2.1" --notes "Что нового"
+gh release create v0.2.2 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz desktop/build/release/*/* --title "Ideoto 0.2.2" --notes "Что нового"
 ```
 
 Приложения находят новую версию по последнему релизу, в нём должны быть `Ideoto.zip` для Mac, `latest.yml` для Windows и `latest-linux.yml` для Linux. Поэтому все файлы выкладываются сразу. Установка сервера: `deploy/README.md`.
