@@ -80,12 +80,12 @@ location / {
 - Состояние: `docker compose ps`, журнал: `docker compose logs app --tail 50`.
 - Обновление: `docker compose pull && docker compose up -d`. База обновится сама.
 - Оставить только сервер для приложения, без сайта: `WEB=off` в `.env`, затем `docker compose up -d`. Ideoto в браузере и на iPhone при этом перестанет открываться.
-- Закрепить версию: `VERSION=0.1.8` в `.env`.
+- Закрепить версию: `VERSION=0.2.0` в `.env`.
 
 Выпуск новой версии (на Mac, в папке проекта):
 
 ```sh
-docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.1.9 -t deniscorets/ideoto:latest .
+docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.1 -t deniscorets/ideoto:latest .
 ```
 
 Данные:

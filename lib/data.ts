@@ -13,6 +13,14 @@ export const toUser = ({ id, name, username, image, role }: { id: string; name: 
 export type Memo = { id: string; projectId: string | null; format: "text" | "markdown"; text: string; tags: string[]; updated: string };
 export type Workspace = { projects: Project[]; entries: Entry[]; memos: Memo[] };
 
+/** What the server tells about itself. Sizes are in bytes, times in seconds and milliseconds. */
+export type ServerInfo = {
+  version: string; uptime: number; memory?: number; disk?: { free: number; all: number };
+  database?: { size: number; version: string; answer: number };
+  /** The latest copy of the database: null if there is none yet, nothing if the server cannot know. */
+  backup?: { at: string; size: number } | null;
+};
+
 /** One change sent to the server. */
 export type Op =
   | { op: "project"; value: Project }

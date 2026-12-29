@@ -17,6 +17,7 @@ import { loginHint, loginPattern, minPassword } from "@/lib/rules";
 import { flush } from "@/lib/sync";
 import { readTheme, setTheme, type Theme } from "@/lib/theme";
 import { PhotoCropper } from "./photo-cropper";
+import { ServerStatus } from "./server-status";
 import { Transfer } from "./transfer";
 import { UserAvatar } from "./user-avatar";
 
@@ -28,15 +29,13 @@ export function SettingsPage({ me, onMe, onData, server }: { me: User; onMe: (u:
     <>
       <h2 className="mb-2 flex items-center gap-3 text-[30px] font-bold tracking-tight"><IconSettings size={31} className="text-muted-foreground" /> Настройки</h2>
       <Profile me={me} onMe={onMe} />
-      {server && (
-        <Section title="Сервер">
-          <div className="flex items-center gap-3">
-            <IconServer2 className="size-[22px] shrink-0 text-tone" />
-            <span className="min-w-0 truncate text-[17px]">{server.name}</span>
-            <Button variant="secondary" onClick={server.onChange} className="ml-auto h-10 px-3.5 text-[15px]">Сменить</Button>
-          </div>
-        </Section>
-      )}
+      <Section title="Сервер" action={server && <Button variant="secondary" onClick={server.onChange} className="mb-1.5 h-9 px-3.5 text-[15px]">Сменить</Button>}>
+        <div className="mb-4 flex items-center gap-3">
+          <IconServer2 className="size-[22px] shrink-0 text-tone" />
+          <span className="min-w-0 truncate text-[17px]">{server?.name ?? location.host}</span>
+        </div>
+        <ServerStatus />
+      </Section>
       {server?.about}
       <Look />
       <Install />
