@@ -4,7 +4,7 @@ import { statuses, type Status } from "./data";
 import { db } from "./db";
 import { maxMemo, maxSection } from "./rules";
 import type { ImportResult } from "./transfer";
-import { tagList } from "./workspace";
+import { dueDay, tagList } from "./workspace";
 
 const memos = z.array(z.object({ text: z.string().max(maxMemo).refine((t) => t.trim()), format: z.enum(["text", "markdown"]).default("markdown"), tags: tagList.default([]), at: z.iso.datetime().optional() })).max(5000).default([]);
 const file = z.object({
@@ -21,6 +21,7 @@ const file = z.object({
       section: z.string().trim().max(maxSection).default(""),
       tags: tagList.default([]),
       done: z.iso.datetime().optional(),
+      due: dueDay.optional(),
       notes: z.array(z.object({ text: z.string().trim().min(1).max(10000), at: z.iso.datetime().optional() })).max(1000).default([]),
     })).max(5000),
     memos,
@@ -63,7 +64,7 @@ export async function importFile(userId: string, { projects, memos: loose }: z.i
         if (has.has(key)) continue;
         has.add(key);
         added++;
-        const entry = await client.query("insert into entry (id, project_id, status, title, text, section, rank, done_at, tags) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8) returning id", [id, e.status, e.title, e.text, e.section, (rank += 1024), e.status === "done" ? e.done ?? null : null, e.tags]);
+        const entry = await client.query("insert into entry (id, project_id, status, title, text, section, rank, done_at, tags, due) values (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9) returning id", [id, e.status, e.title, e.text, e.section, (rank += 1024), e.status === "done" ? e.done ?? null : null, e.tags, e.due ?? null]);
         for (const n of e.notes) await client.query("insert into comment (id, entry_id, text, created_at) values (gen_random_uuid(), $1, $2, coalesce($3::timestamptz, clock_timestamp()))", [entry.rows[0].id, n.text, n.at ?? null]);
       }
       const notes = await addMemos(id, p.memos);

@@ -4,7 +4,7 @@ import { declare, home, serve } from "./backend";
 import { findServer, nameOf, Problem, Settings, storageOf, type Server } from "./servers";
 import { updates } from "./updates";
 
-const lists = ["Обзор", "В работе", "Правки", "В планах", "Идеи", "Когда-нибудь", "Готово", "Заметки"];
+const lists = ["Обзор", "Сроки", "В работе", "Правки", "В планах", "Идеи", "Когда-нибудь", "Готово", "Заметки"];
 type Message = { do: string; id?: string; address?: string };
 
 declare();

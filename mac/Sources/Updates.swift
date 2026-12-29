@@ -52,7 +52,8 @@ import CryptoKit
         do { _ = try FileManager.default.replaceItemAt(here, withItemAt: app) } catch { throw Self.blocked }
         let opener = Process()
         opener.executableURL = URL(filePath: "/bin/sh")
-        opener.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; open \"$2\"", "sh", String(getpid()), here.path]
+        // For a moment after it quits the system still takes the old one for running and refuses to open the new one, so once is not enough.
+        opener.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.5; open \"$2\" && exit; done", "sh", String(getpid()), here.path]
         try? opener.run()
     }
     private static let blocked = Problem("Не удалось заменить приложение. Перенесите Ideoto в «Программы» и попробуйте ещё раз")

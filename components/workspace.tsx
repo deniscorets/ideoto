@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig, motion, Reorder, useDragControls } from "motion/react";
-import { IconArchive, IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconNote, IconFilePlus, IconHash, IconLayoutDashboard, IconPalette, IconPhoto, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTool, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
+import { IconArchive, IconArrowUp, IconBulb, IconCalendarEvent, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconNote, IconFilePlus, IconHash, IconLayoutDashboard, IconPalette, IconPhoto, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTool, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,11 +14,13 @@ import { Toaster } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { count, journal, memoTitle, progress, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
+import { dueGroups, isLate, withDue } from "@/lib/due";
 import { uploadPicture } from "@/lib/image";
 import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
 import { countTags, dropTag, giveTones, looseTags, splitTags, tagsOf, writtenTags } from "@/lib/tags";
 import { cn } from "@/lib/utils";
+import { Due, DuePicker, Today, useToday } from "./due";
 import { Logo } from "./logo";
 import { MemoPage, MemoRows } from "./memos";
 import { NoteRow } from "./note-row";
@@ -61,12 +63,14 @@ function useWide() {
   );
 }
 
-export function Workspace({ me: signedIn, initial, server }: { me: User; initial: Data; server?: ServerLink }) {
+export function Workspace({ me: signedIn, initial, server, today: serverDay }: { me: User; initial: Data; server?: ServerLink; /** On the server, for the first picture. */ today?: string }) {
   const wide = useWide();
   const [projects, setProjects] = useState(initial.projects);
   const [entries, setEntries] = useState(() => whole(initial.entries));
   const [memos, setMemos] = useState(initial.memos);
   const [tones, setTones] = useState(initial.tones);
+  const [dated, setDated] = useState(!!initial.dated);
+  const today = useToday(serverDay);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [view, setView] = useState<string>();
   const [openId, setOpenId] = useState<string>();
@@ -136,6 +140,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       setProjects(data.projects);
       setEntries((all) => [...all.filter((e) => isBlank(e) && !data.entries.some((d) => d.id === e.id)), ...whole(data.entries)]);
       setTones(data.tones);
+      setDated(!!data.dated);
       setMemos((all) => withBlank(all, data.memos));
     };
     const turn = () => (document.visibilityState === "hidden" ? flushOnHide() : look());
@@ -173,17 +178,18 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
     setProjects(data.projects);
     setEntries(whole(data.entries));
     setTones(data.tones);
+      setDated(!!data.dated);
     setMemos((all) => withBlank(all, data.memos));
   }
   function add(at?: { section: string; status: Status }) {
     const target = project ?? projects[0];
     if (!target) return addProject();
     const id = crypto.randomUUID();
-    setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", tags: [], rank: topRank(all), made: new Date().toISOString(), done: null, notes: [], images: [] }, ...all]);
+    setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : shown === "due" ? "planned" : "idea"), section: at?.section ?? "", title: "", text: "", tags: [], rank: topRank(all), made: new Date().toISOString(), done: null, due: shown === "due" ? today : null, notes: [], images: [] }, ...all]);
     setOpenId(id);
   }
   function saveIdea(projectId: string, title: string) {
-    const value = { id: crypto.randomUUID(), projectId, status: "idea" as const, section: "", title, text: "", tags: [], rank: topRank(entries) };
+    const value = { id: crypto.randomUUID(), projectId, status: "idea" as const, section: "", title, text: "", tags: [], rank: topRank(entries), due: null };
     setEntries((all) => [{ ...value, made: new Date().toISOString(), done: null, notes: [], images: [] }, ...all]);
     save({ op: "entry", value });
     setIdea("");
@@ -264,7 +270,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       setEntries(byRank(entries.map((e) => moved.get(e.id) ?? e)));
       save(...[...moved.values()].map(bare).map((e) => ({ op: "entry", value: e }) as const));
     },
-    modern: !!tones, uploads,
+    modern: !!tones, dated, uploads,
     onPictures: async (entry: Entry, files: File[]) => {
       // Something just started is not on the server yet.
       if (isBlank(entry)) save({ op: "entry", value: bare(entry) });
@@ -334,7 +340,10 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
   };
 
   // A record can leave the current list while open, for example after a status change.
-  const openHere = entries.some((e) => e.id === openId && (project ? e.projectId === project.id : shown && isList(shown) && e.status === lists[shown].status));
+  const openHere = entries.some((e) => e.id === openId && (shown === "due" || (project ? e.projectId === project.id : shown && isList(shown) && e.status === lists[shown].status)));
+
+  // To be finished today or earlier.
+  const pressing = withDue(entries).filter((e) => e.due! <= today);
 
   const needle = query.trim().toLowerCase();
   const hits = needle
@@ -345,6 +354,8 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       ]
     : [];
 
+  // What the plus button makes here: records or notes.
+  const records = !!project || shown === "due" || (!!shown && isList(shown));
   const page = shown && (
     <div className="min-h-full" style={toneOf(project ?? projects.find((p) => p.id === memo?.projectId))} onClick={(e) => {
       const target = e.target as HTMLElement;
@@ -375,6 +386,8 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
             <MemoRows {...pickProps} memos={written} projects={projects} onOpen={(id) => go("memo:" + id)} />
             {!written.length && <Nothing icon={IconNote} title="Заметок пока нет">Нажмите на плюс внизу и запишите первую.</Nothing>}
           </>
+        ) : shown === "due" ? (
+          <DuePage entries={entries} today={today} rows={rowProps} />
         ) : shown === "settings" ? (
           <SettingsPage me={me} onMe={setMe} onData={show} server={server} />
         ) : isList(shown) ? (
@@ -385,6 +398,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
   );
 
   return (
+    <Today value={today}>
     <TagTones value={allTones}>
     <MotionConfig reducedMotion="user" transition={spring}>
       <SidebarProvider style={{ "--sidebar-width": "290px" } as React.CSSProperties} className="group/app h-dvh min-h-0 overflow-hidden bg-background">
@@ -417,6 +431,13 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
                       <IconLayoutDashboard className="size-[22px]! text-tone" />
                       <span className="flex-1 font-semibold">Обзор</span>
                     </SideRow>
+                    {dated && (
+                      <SideRow active={wide && shown === "due"} onClick={() => go("due")}>
+                        <IconCalendarEvent className={cn("size-[22px]!", dueColor)} />
+                        <span className="flex-1 font-semibold">Сроки</span>
+                        {!!pressing.length && <span className={pressing.some((e) => isLate(e, today)) ? "font-semibold text-destructive" : "text-muted-foreground"}>{pressing.length}</span>}
+                      </SideRow>
+                    )}
                     {(Object.keys(lists) as ListId[]).filter((id) => id !== "fixes" || tones).map((id) => {
                       const { icon: Icon, ...l } = lists[id];
                       const n = entries.filter((e) => e.status === l.status).length;
@@ -481,7 +502,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
 
         {shown && shown !== "home" && shown !== "done" && shown !== "settings" && !memo && !tag && !openHere && !picked && (
           <motion.div style={toneOf(project)} initial={{ scale: 0 }} animate={{ scale: 1 }} className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-30 group-has-[[data-styling]]/app:hidden md:right-8">
-            <Button size="icon" onClick={() => (project || isList(shown) ? add() : addMemo())} aria-label={project || isList(shown) ? "Новая запись" : "Новая заметка"} className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
+            <Button size="icon" onClick={() => (records ? add() : addMemo())} aria-label={records ? "Новая запись" : "Новая заметка"} className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
           </motion.div>
         )}
         {picked && <PickBar picked={picked} titleOf={titleOf} onAll={picking.all} onDone={picking.stop} />}
@@ -489,12 +510,13 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       </SidebarProvider>
     </MotionConfig>
     </TagTones>
+    </Today>
   );
 }
 
 const isBlank = (e: Entry) => !e.title.trim() && !e.notes.length && !e.images.length && !e.text && !e.tags.length;
-/** A server older than the app sends records without pictures. */
-const whole = (entries: Entry[]) => entries.map((e) => (e.images ? e : { ...e, images: [] }));
+/** A server older than the app sends records without pictures or dates. */
+const whole = (entries: Entry[]) => entries.map((e) => (e.images && e.due !== undefined ? e : { ...e, images: e.images ?? [], due: e.due ?? null }));
 /** Fresh notes from the server, plus the one just started here: it is unknown there until something is written. */
 const withBlank = (local: Memo[], fresh: Memo[]) => [...local.filter((m) => !m.text.trim() && !fresh.some((f) => f.id === m.id)), ...fresh];
 
@@ -511,9 +533,9 @@ function SideRow({ active, onClick, children }: { active: boolean; onClick: () =
   );
 }
 
-const bare = ({ id, projectId, status, section, title, text, tags, rank }: Entry) => ({ id, projectId, status, section, title, text, tags, rank });
+const bare = ({ id, projectId, status, section, title, text, tags, rank, due }: Entry) => ({ id, projectId, status, section, title, text, tags, rank, due });
 
-type RowProps = Picking & { /** The server knows pictures and fixes. */ modern: boolean; uploads: Upload[]; onPictures: (e: Entry, files: File[]) => void; onPictureDelete: (e: Entry, id: string) => void; onPicking: () => void; openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
+type RowProps = Picking & { /** The server knows pictures and fixes. */ modern: boolean; /** And dates. */ dated: boolean; uploads: Upload[]; onPictures: (e: Entry, files: File[]) => void; onPictureDelete: (e: Entry, id: string) => void; onPicking: () => void; openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
 
 function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: RowProps }) {
   const { icon: Icon, ...l } = lists[id];
@@ -532,6 +554,25 @@ function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: R
       )) : <Rows entries={own.slice(0, limit)} {...rows} withProject />}
       {own.length > limit && <Button variant="secondary" className="mt-4 h-11 w-full text-[15px]" onClick={() => setLimit(limit + 100)}>Показать ещё</Button>}
       {!own.length && (rows.projects.length ? <Nothing icon={Icon} title={l.empty}>{l.hint}</Nothing> : <Nothing icon={IconBulb} title="Начните с проекта">Нажмите на «Новый проект» и дайте ему имя. Идеи и фичи живут внутри проектов.</Nothing>)}
+    </>
+  );
+}
+
+const dueColor = "text-[#0e8a7d] dark:text-[#35b8a9]";
+/** Everything that has a date, from all projects. */
+function DuePage({ entries, today, rows }: { entries: Entry[]; today: string; rows: RowProps }) {
+  // The open record stays while its date or status is being changed.
+  const own = withDue(entries), opened = entries.find((e) => e.id === rows.openId), all = opened && !own.includes(opened) ? [...own, opened] : own;
+  return (
+    <>
+      <h2 className="flex items-center gap-3 text-[30px] font-bold tracking-tight"><IconCalendarEvent size={31} className={dueColor} /> <span className="flex-1">Сроки</span>{!!all.length && <PickButton onClick={rows.onPicking} />}</h2>
+      {dueGroups(all, today).map(([name, list]) => (
+        <section key={name} aria-label={name} className="mt-8">
+          <h3 className={cn(groupTitle, "flex items-baseline", name === "Просрочено" && "text-destructive")}><span className="flex-1">{name}</span> <span className="text-[15px] font-normal text-muted-foreground">{list.length}</span></h3>
+          <Rows entries={list} {...rows} withProject fixed />
+        </section>
+      ))}
+      {!all.length && <Nothing icon={IconCalendarEvent} title="Сроков пока нет">Откройте запись, нажмите «Срок» и выберите день. Здесь соберутся записи из всех проектов.</Nothing>}
     </>
   );
 }
@@ -638,8 +679,8 @@ function StatusGroup({ name, status, entries, sections, projectId, rows }: { nam
   );
 }
 
-/** With `dates` the order is by time and cannot be changed by hand. */
-function Rows({ entries, withProject, dates, ...rows }: RowProps & { entries: Entry[]; withProject?: boolean; dates?: (string | undefined)[] }) {
+/** With `dates` or `fixed` the order is by time and cannot be changed by hand. */
+function Rows({ entries, withProject, dates, fixed, ...rows }: RowProps & { entries: Entry[]; withProject?: boolean; fixed?: boolean; dates?: (string | undefined)[] }) {
   // The order while a record is being dragged; it is saved when the record is let go.
   const [order, setOrder] = useState<string[]>();
   const ids = entries.map((e) => e.id);
@@ -652,7 +693,7 @@ function Rows({ entries, withProject, dates, ...rows }: RowProps & { entries: En
     <Reorder.Group as="ul" axis="y" values={shown.map((e) => e.id)} onReorder={setOrder}>
       <AnimatePresence initial={false} mode="popLayout">
         {shown.map((e, i) => (
-          <Row key={e.id} {...rows} entry={e} open={rows.openId === e.id} fixed={!!dates || !!rows.picked} onStep={(by) => step(e.id, by)} onDrop={() => { if (order) rows.onPlace(order, e.id); setOrder(undefined); }} info={[withProject && rows.projects.find((p) => p.id === e.projectId)?.name, dates?.[i]].filter(Boolean).join(" · ")} />
+          <Row key={e.id} {...rows} entry={e} open={rows.openId === e.id} fixed={fixed || !!dates || !!rows.picked} onStep={(by) => step(e.id, by)} onDrop={() => { if (order) rows.onPlace(order, e.id); setOrder(undefined); }} info={[withProject && rows.projects.find((p) => p.id === e.projectId)?.name, dates?.[i]].filter(Boolean).join(" · ")} />
         ))}
       </AnimatePresence>
     </Reorder.Group>
@@ -668,7 +709,7 @@ function Mark({ entry: e, onChange }: { entry: Entry; onChange: (e: Entry) => vo
   );
 }
 
-function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, picked, onPick, modern, uploads, onPictures, onPictureDelete, ref }: RowProps & {
+function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, picked, onPick, modern, dated, uploads, onPictures, onPictureDelete, ref }: RowProps & {
   entry: Entry; open: boolean; info: string; fixed: boolean; onStep: (by: number) => void; onDrop: () => void; ref?: React.Ref<HTMLLIElement>;
 }) {
   const [text, setText] = useState("");
@@ -693,7 +734,7 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
   const tags = tagsOf(e), inTitle = splitTags(e.title).flatMap((p) => p.tag ?? []), hidden = tags.filter((t) => !inTitle.includes(t));
   const loose = looseTags(e), inNotes = open ? writtenTags({ ...e, title: "", text: "" }) : [];
   return (
-    <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-pick={e.id} data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+    <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-pick={e.id} data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }}
       onDragOver={(ev) => { if (!modern || picked || !ev.dataTransfer.types.includes("Files")) return; ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; setOver(true); }}
       onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(ev) => { if (!over) return; setOver(false); ev.preventDefault(); const files = picturesIn(ev.dataTransfer); if (!files.length) return; if (!open) onOpen(e.id); onPictures(e, files); }}
@@ -715,6 +756,7 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
               <span className={cn("block text-[18px] leading-6", (e.status === "done" || !e.title.trim()) && "text-muted-foreground")}><Tagged text={e.title.trim() ? e.title : "Без названия"} /></span>
               {(info || !!hidden.length) && <span className="block text-[14px] leading-5 text-muted-foreground">{info}{!!hidden.length && <span className={cn(info && "ml-2")}><Tagged text={hidden.map((t) => "#" + t).join(" ")} /></span>}</span>}
             </span>
+            <Due entry={e} />
             {!!e.images.length && <span aria-label={count(e.images.length, "изображение", "изображения", "изображений")} className="flex items-center gap-1 text-[15px] leading-6 text-muted-foreground"><IconPhoto size={17} /> {e.images.length}</span>}
             {!!e.notes.length && <span aria-label={count(e.notes.length, "комментарий", "комментария", "комментариев")} className="flex items-center gap-1 text-[15px] leading-6 text-muted-foreground"><IconMessageCircle size={17} /> {e.notes.length}</span>}
           </button>
@@ -727,7 +769,8 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
               <Textarea aria-label="Описание" rows={1} placeholder="Описание" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
               <Pictures ids={e.images} uploads={sending} onDelete={(id) => onPictureDelete(e, id)} />
               <TagButtons tags={loose} onTag={onTag} className="mt-3">
-                <TagPicker all={allTags} own={tags} kept={inNotes} onAdd={(t) => onChange({ ...e, tags: [...e.tags, t] })} onDrop={(t) => onChange({ ...e, tags: e.tags.filter((x) => x !== t), title: dropTag(e.title, t), text: dropTag(e.text, t) })} className={loose.length ? "" : "-ml-3"} />
+                {dated && <DuePicker entry={e} onChange={(due) => onChange({ ...e, due })} className={loose.length || e.due ? "" : "-ml-3"} />}
+                <TagPicker all={allTags} own={tags} kept={inNotes} onAdd={(t) => onChange({ ...e, tags: [...e.tags, t] })} onDrop={(t) => onChange({ ...e, tags: e.tags.filter((x) => x !== t), title: dropTag(e.title, t), text: dropTag(e.text, t) })} className={loose.length || dated ? "" : "-ml-3"} />
                 {modern && <PictureButton onFiles={(files) => onPictures(e, files)} />}
               </TagButtons>
               <ul className="mt-3">

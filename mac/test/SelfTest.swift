@@ -4,15 +4,20 @@ import WebKit
 
 @MainActor enum SelfTest {
     static let env = ProcessInfo.processInfo.environment, out = URL(filePath: env["OUT_DIR"]!)
-    static var app: App!, step = "start"
+    static var app: App!, step = "start", awake: NSObjectProtocol?, shown: WKWebView?
     static func start(_ app: App) {
         self.app = app
         Page.testDownload = out
+        // Nothing is seen of the test and it does not take the keyboard from the person at this Mac.
+        NSApplication.shared.setActivationPolicy(.accessory)
+        app.window.alphaValue = 0
+        app.window.ignoresMouseEvents = true
+        // The system slows down apps without a window in sight.
+        awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "test")
         // A person at this Mac can touch the window while the test runs; that is worth knowing.
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { print("TOUCHED at \(step)"); return $0 }
         Task {
             try? await Task.sleep(for: .seconds(1))
-            app.window.level = .floating
             do { try await run(); print("APP DONE") } catch { print("STOPPED at \(step): \(error)")
                 print((try? await js("let e = ''; try { await import(document.querySelector('script[src]').src) } catch (x) { e = String(x) } return [location.href, document.documentElement.outerHTML.slice(0, 900), e, (await fetch('/api/setup').then((r) => r.text(), String))].join('\\n')")) ?? "no answer")
                 try? await shot("err") }
@@ -22,7 +27,18 @@ import WebKit
     }
     static func ok(_ name: String, _ v: Bool) { print(v ? "ok  " : "FAIL", name) }
     static func pause(_ s: Double) async throws { try await Task.sleep(for: .seconds(s)) }
-    static func js(_ code: String) async throws -> Any? { try await app.page!.view.callAsyncJavaScript(code, arguments: [:], in: nil, contentWorld: .page) }
+    static func js(_ code: String) async throws -> Any? {
+        // A page in an invisible window would stop looking for news.
+        let view = app.page!.view
+        if view !== shown {
+            shown = view
+            view.setValue(false, forKey: "windowOcclusionDetectionEnabled")
+            // Noticed when the window comes up again.
+            app.window.orderOut(nil)
+            app.window.orderFrontRegardless()
+        }
+        return try await app.page!.view.callAsyncJavaScript(code, arguments: [:], in: nil, contentWorld: .page)
+    }
     /// Waits until the expression becomes true.
     static func until(_ what: String, _ seconds: Double = 8) async throws {
         for _ in 0..<Int(seconds * 10) {
@@ -81,6 +97,7 @@ import WebKit
         func entry(_ id: String, _ title: String, _ text: String, _ status: String = "doing") -> [String: Any] { ["op": "entry", "value": ["id": id, "projectId": pid, "status": status, "section": "", "title": title, "text": text, "tags": ["ui"]] as [String: Any]] }
 
         step = "from another device"
+        ok("the page takes itself for visible", try await js("return document.visibilityState") as? String == "visible")
         let id = UUID().uuidString.lowercased()
         _ = try await other.send("/api/data", [["op": "project", "value": ["id": pid, "name": "Радар", "about": "", "icon": "rocket", "color": "teal"]], entry(id, "Сеть", "первая")])
         let t = Date(); try await until("document.body.innerText.includes('Радар') && document.body.innerText.includes('Сеть')")
@@ -140,6 +157,11 @@ import WebKit
         let looks = (try await other.send("/api/data").0 as? [String: Any])?["projects"] as? [[String: Any]]
         ok("own colour and a new icon reach the other device", looks?.first?["color"] as? String == "#c2410c" && looks?.first?["icon"] as? String == "docker")
         ok("and are shown", try await js("return getComputedStyle(document.querySelector('[role=slider][aria-label=\"Насыщенность и яркость\"] span')).backgroundColor") as? String == "rgb(194, 65, 12)")
+
+        step = "due dates"
+        ok("menu: in progress", menu("В работе")); try await click("Сеть"); _ = try await js("document.querySelector('[data-card] button[aria-label=\"Срок\"]').click()"); try await click("Завтра"); ok("date saved", await app.page!.flush())
+        ok("date reaches the other device", try await other.entries().contains { $0["title"] as? String == "Сеть" && $0["due"] is String })
+        ok("menu: dates", menu("Сроки")); try await until("document.querySelector('main h2')?.innerText.includes('Сроки') && document.querySelector('main').innerText.includes('завтра')"); try await shot("due")
 
         step = "files"
         ok("picture goes up and comes back", try await js("""

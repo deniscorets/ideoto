@@ -8,7 +8,7 @@ import { countTags, giveTones, toTag } from "./tags";
 export async function loadWorkspace(userId: string): Promise<Workspace> {
   const [projects, entries, notes, memos, files, tones] = await Promise.all([
     db.query("select id, name, about, icon, color from project where user_id = $1 and removed_at is null order by created_at", [userId]),
-    db.query('select e.id, e.project_id as "projectId", e.status, e.section, e.title, e.text, e.tags, e.rank, e.created_at as made, e.done_at as done from entry e join project p on p.id = e.project_id where p.user_id = $1 and e.removed_at is null and p.removed_at is null order by e.rank desc, e.created_at desc', [userId]),
+    db.query('select e.id, e.project_id as "projectId", e.status, e.section, e.title, e.text, e.tags, e.rank, e.created_at as made, e.done_at as done, e.due::text as due from entry e join project p on p.id = e.project_id where p.user_id = $1 and e.removed_at is null and p.removed_at is null order by e.rank desc, e.created_at desc', [userId]),
     db.query("select c.id, c.entry_id, c.text, c.created_at from comment c join entry e on e.id = c.entry_id join project p on p.id = e.project_id where p.user_id = $1 and c.removed_at is null and e.removed_at is null and p.removed_at is null order by c.created_at", [userId]),
     db.query('select m.id, m.project_id as "projectId", m.format, m.text, m.tags, m.updated_at as updated from memo m left join project p on p.id = m.project_id where m.user_id = $1 and m.removed_at is null and p.removed_at is null order by m.updated_at desc', [userId]),
     db.query("select id, entry_id from file where user_id = $1 and entry_id is not null and removed_at is null order by created_at, id", [userId]),
@@ -20,7 +20,7 @@ export async function loadWorkspace(userId: string): Promise<Workspace> {
     memos: memos.rows.map((m) => ({ ...m, updated: m.updated.toISOString() })),
     entries: entries.rows.map((e) => ({ ...e, made: e.made.toISOString(), done: e.done?.toISOString() ?? null, notes: (byEntry.get(e.id) ?? []).map((n) => ({ id: n.id, text: n.text, at: n.created_at.toISOString() })), images: (images.get(e.id) ?? []).map((f) => f.id) })),
   };
-  return { ...data, tones: await keepTones(userId, countTags([...data.entries, ...data.memos]).map(([tag]) => tag), Object.fromEntries(tones.rows.map((t) => [t.tag, t.color]))) };
+  return { ...data, dated: true, tones: await keepTones(userId, countTags([...data.entries, ...data.memos]).map(([tag]) => tag), Object.fromEntries(tones.rows.map((t) => [t.tag, t.color]))) };
 }
 
 /** Colours of all tags; the new ones are remembered. */
@@ -34,10 +34,11 @@ async function keepTones(userId: string, tags: string[], known: Record<string, n
 }
 
 const id = z.uuid();
+export const dueDay = z.iso.date().refine((d) => d >= "1900");
 export const tagList = z.array(z.string().max(40).refine((t) => toTag(t) === t)).max(50);
 const ops = z.array(z.discriminatedUnion("op", [
   z.object({ op: z.literal("project"), value: z.object({ id, name: z.string().max(60), about: z.string().max(2000), icon: z.string().max(20), color: z.string().max(20) }) }),
-  z.object({ op: z.literal("entry"), value: z.object({ id, projectId: id, status: z.enum(statuses as [Status, ...Status[]]), section: z.string().max(maxSection).optional(), title: z.string().max(500), text: z.string().max(50000), tags: tagList.optional(), rank: z.number().optional() }) }),
+  z.object({ op: z.literal("entry"), value: z.object({ id, projectId: id, status: z.enum(statuses as [Status, ...Status[]]), section: z.string().max(maxSection).optional(), title: z.string().max(500), text: z.string().max(50000), tags: tagList.optional(), rank: z.number().optional(), due: dueDay.nullable().optional() }) }),
   z.object({ op: z.literal("memo"), value: z.object({ id, projectId: id.nullable(), format: z.enum(["text", "markdown"]), text: z.string().max(maxMemo), tags: tagList.optional() }) }),
   z.object({ op: z.literal("note"), id, entryId: id, text: z.string().trim().min(1).max(10000) }),
   z.object({ op: z.literal("image"), id, entryId: id, removed: z.boolean() }),
@@ -73,12 +74,12 @@ export async function applyOps(userId: string, list: z.infer<typeof ops>) {
               [userId, o.value.id, o.value.name, o.value.about, o.value.icon, o.value.color])
           : o.op === "entry"
             ? await client.query(
-                `insert into entry (id, project_id, status, title, text, section, rank, done_at, tags) select $2::uuid, id, $4, $5, $6, coalesce($7, ''),
+                `insert into entry (id, project_id, status, title, text, section, rank, done_at, tags, due) select $2::uuid, id, $4, $5, $6, coalesce($7, ''),
                    coalesce($8, (select coalesce(max(e.rank), 0) + 1024 from entry e join project p on p.id = e.project_id where p.user_id = $1)),
-                   case when $4 = 'done' then clock_timestamp() end, coalesce($9::text[], '{}') from project where id = $3 and user_id = $1
-                 on conflict (id) do update set project_id = excluded.project_id, status = $4, title = $5, text = $6, section = coalesce($7, entry.section), rank = coalesce($8, entry.rank), tags = coalesce($9::text[], entry.tags),
+                   case when $4 = 'done' then clock_timestamp() end, coalesce($9::text[], '{}'), $10::date from project where id = $3 and user_id = $1
+                 on conflict (id) do update set project_id = excluded.project_id, status = $4, title = $5, text = $6, section = coalesce($7, entry.section), rank = coalesce($8, entry.rank), tags = coalesce($9::text[], entry.tags), due = case when $11 then $10::date else entry.due end,
                    done_at = case when $4 <> 'done' then null when entry.status = 'done' then entry.done_at else clock_timestamp() end where ${own}`,
-                [userId, o.value.id, o.value.projectId, o.value.status, o.value.title, o.value.text, o.value.section ?? null, o.value.rank ?? null, o.value.tags ?? null])
+                [userId, o.value.id, o.value.projectId, o.value.status, o.value.title, o.value.text, o.value.section ?? null, o.value.rank ?? null, o.value.tags ?? null, o.value.due ?? null, /* Older apps do not send it. */ o.value.due !== undefined])
             : o.op === "memo"
             ? await client.query(
                 `insert into memo (id, user_id, project_id, format, text, tags) select $2::uuid, $1, $3::uuid, $4, $5, coalesce($6::text[], '{}')

@@ -111,6 +111,17 @@ try {
   ok("own colour and a new icon reach the other device", (await other.data()).projects.some((p) => p.color === "#c2410c" && p.icon === "docker"));
   await menu("В работе");
 
+  // A date
+  await page.getByText("Сеть", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Срок", exact: true }).click();
+  await page.getByRole("button", { name: /^Завтра/ }).click();
+  await page.evaluate(() => window.ideoto.flush());
+  ok("date reaches the other device", (await other.data()).entries.some((e) => e.title === "Сеть" && e.due));
+  await menu("Сроки");
+  await page.getByRole("main").getByText("завтра").waitFor();
+  ok("menu: dates", true);
+  await menu("В работе");
+
   // A picture in a record
   await page.locator("main li[data-pick] button[aria-keyshortcuts]").first().click();
   await page.evaluate(async () => {

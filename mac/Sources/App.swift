@@ -29,7 +29,9 @@ final class DragStrip: NSView {
         buildMenu()
         connect(servers.current)
         window.makeKeyAndOrderFront(nil)
+        #if !SELFTEST
         NSApp.activate()
+        #endif
         look()
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in MainActor.assumeIsolated { Main.app.look() } }
     }
@@ -186,7 +188,7 @@ final class DragStrip: NSView {
         NSApp.windowsMenu = add("Окно", [item("Свернуть", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Увеличить", #selector(NSWindow.performZoom(_:)))])
         NSApp.mainMenu = main
     }
-    static let lists = ["Обзор", "В работе", "Правки", "В планах", "Идеи", "Когда-нибудь", "Готово", "Заметки"]
+    static let lists = ["Обзор", "Сроки", "В работе", "Правки", "В планах", "Идеи", "Когда-нибудь", "Готово", "Заметки"]
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
