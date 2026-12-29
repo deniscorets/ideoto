@@ -1,15 +1,16 @@
 "use client";
 
-import { type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { motion } from "motion/react";
-import {
-  IconBarbell, IconBook, IconBox, IconBriefcase, IconCamera, IconCar, IconCash, IconChartBar, IconCheck, IconCode, IconDeviceMobile, IconHammer, IconHeart, IconHome,
-  IconLeaf, IconLink, IconMusic, IconPalette, IconPencil, IconPlane, IconRocket, IconSchool, IconServer, IconShoppingBag, IconUsers, type Icon as TablerIcon,
-} from "@tabler/icons-react";
+import { IconCheck, IconSearch } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { isHex, shadesOf } from "@/lib/color";
 import type { Project } from "@/lib/data";
 import { cn } from "@/lib/utils";
+import { ColorPicker } from "./color-picker";
+import { iconGroups, icons } from "./project-icons";
 
 // Name, bright fill, what is drawn on the fill, text on light, text on dark.
 const tones: Record<string, [string, string, string, string, string]> = {
@@ -24,16 +25,13 @@ const tones: Record<string, [string, string, string, string, string]> = {
   indigo: ["Индиго", "#6059f0", "#ffffff", "#4e46dc", "#a9a5ff"],
   slate: ["Графит", "#66758c", "#ffffff", "#526075", "#b4c0d2"],
 };
-const icons: Record<string, [string, TablerIcon]> = {
-  box: ["Коробка", IconBox], link: ["Связь", IconLink], code: ["Код", IconCode], phone: ["Телефон", IconDeviceMobile], server: ["Сервер", IconServer], rocket: ["Ракета", IconRocket],
-  pen: ["Перо", IconPencil], palette: ["Палитра", IconPalette], camera: ["Камера", IconCamera], music: ["Музыка", IconMusic], book: ["Книга", IconBook], study: ["Учёба", IconSchool],
-  work: ["Портфель", IconBriefcase], chart: ["График", IconChartBar], money: ["Деньги", IconCash], shop: ["Покупки", IconShoppingBag], people: ["Люди", IconUsers], heart: ["Сердце", IconHeart],
-  home: ["Дом", IconHome], tools: ["Ремонт", IconHammer], plant: ["Растение", IconLeaf], sport: ["Спорт", IconBarbell], car: ["Машина", IconCar], plane: ["Самолёт", IconPlane],
-};
 
-export function toneOf(p?: Project) {
+const look = (fill: string, ink: string, tone: string) => ({ "--tone": tone, "--primary": fill, "--primary-foreground": ink, "--ring": tone }) as CSSProperties;
+/** The colour of a project is one of the names above or any "#rrggbb". */
+export function toneOf(p?: Pick<Project, "color">) {
+  if (p && isHex(p.color)) { const own = shadesOf(p.color); return look(own.fill, own.ink, own.tone); }
   const [, fill, ink, light, dark] = tones[p?.color ?? "blue"] ?? tones.blue;
-  return { "--tone": `light-dark(${light}, ${dark})`, "--primary": fill, "--primary-foreground": ink, "--ring": `light-dark(${light}, ${dark})` } as CSSProperties;
+  return look(fill, ink, `light-dark(${light}, ${dark})`);
 }
 
 /** The project's icon as a thing: lit from above, with a thin edge and a shadow. */
@@ -60,25 +58,74 @@ export function ProjectMark({ project, part, size }: { project: Project; part: n
   );
 }
 
+const swatch = "grid size-8 place-items-center rounded-full transition group-active:scale-90";
+const swatchItem = "group size-11 rounded-full p-0 hover:bg-transparent data-[state=on]:bg-transparent";
+const tick = <IconCheck stroke={3} className="size-[18px] opacity-0 group-data-[state=on]:opacity-100" />;
+
 export function LookEditor({ project: p, onChange, onDone, onRemove }: { project: Project; onChange: (p: Project) => void; onDone: () => void; onRemove: () => void }) {
+  const custom = isHex(p.color);
+  // Comes back after a look at the ready colours. The first time the picker starts from the present colour.
+  const [last, setLast] = useState<string>();
+  const own = custom ? p.color : last ?? (tones[p.color] ?? tones.blue)[1];
+  const paint = (color: string) => { if (isHex(color)) setLast(color); else if (custom) setLast(p.color); onChange({ ...p, color }); };
   return (
     <div className="p-4 md:p-5">
       <h3 className="text-[15px] font-semibold">Цвет</h3>
-      <ToggleGroup type="single" aria-label="Цвет" value={p.color} onValueChange={(color) => color && onChange({ ...p, color })} className="mt-2.5 grid w-full grid-cols-5 justify-items-start gap-y-2 sm:grid-cols-10">
+      <ToggleGroup type="single" aria-label="Цвет" value={custom ? "own" : p.color} onValueChange={(color) => color && paint(color === "own" ? own : color)} className="mt-2.5 grid w-full grid-cols-6 justify-items-start gap-y-2 sm:grid-cols-11">
         {Object.entries(tones).map(([id, [label, fill, ink]]) => (
-          <ToggleGroupItem key={id} value={id} aria-label={label} className="group size-11 rounded-full p-0 hover:bg-transparent data-[state=on]:bg-transparent">
-            <span style={{ background: fill, color: ink }} className="grid size-8 place-items-center rounded-full transition group-active:scale-90"><IconCheck stroke={3} className="size-[18px] opacity-0 group-data-[state=on]:opacity-100" /></span>
-          </ToggleGroupItem>
+          <ToggleGroupItem key={id} value={id} aria-label={label} title={label} className={swatchItem}><span style={{ background: fill, color: ink }} className={swatch}>{tick}</span></ToggleGroupItem>
         ))}
+        <ToggleGroupItem value="own" aria-label="Свой цвет" title="Свой цвет" className={swatchItem}>
+          <span className={cn(swatch, "bg-[conic-gradient(#f8483f,#ffc21a,#16a34a,#00a1a8,#1f7bff,#a04df2,#f5428d,#f8483f)]")}>
+            <span style={custom ? toneOf(p) : undefined} className={cn("grid place-items-center rounded-full", custom ? "size-[25px] bg-primary text-primary-foreground ring-2 ring-card" : "size-3 bg-card")}>{custom && tick}</span>
+          </span>
+        </ToggleGroupItem>
       </ToggleGroup>
-      <h3 className="mt-4 text-[15px] font-semibold">Значок</h3>
-      <ToggleGroup type="single" aria-label="Значок" value={p.icon} onValueChange={(icon) => icon && onChange({ ...p, icon })} className="mt-2 grid w-full grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1">
-        {Object.entries(icons).map(([id, [label, Icon]]) => (
-          <ToggleGroupItem key={id} value={id} aria-label={label} title={label} className="h-11 active:scale-90 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"><Icon className="size-[22px]" /></ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      {custom && <ColorPicker value={p.color} onChange={paint} />}
+      <IconPicker value={p.icon} onChange={(icon) => onChange({ ...p, icon })} />
       <Button variant="secondary" onClick={onDone} className="mt-5 h-11 w-full text-base font-semibold">Готово</Button>
       <Button variant="ghost" onClick={onRemove} className="mt-2 h-11 w-full text-[15px] font-normal text-destructive hover:text-destructive">Удалить проект</Button>
     </div>
+  );
+}
+
+const plainText = (s: string) => s.toLowerCase().replaceAll("ё", "е");
+/** Opens with the chosen icon in view. */
+const showChosen = (box: HTMLElement | null) => {
+  const chosen = box?.querySelector<HTMLElement>("[data-state=on]");
+  if (box && chosen) box.scrollTop = chosen.offsetTop - box.clientHeight / 2 + chosen.clientHeight / 2;
+};
+
+function IconPicker({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
+  const [query, setQuery] = useState("");
+  const words = plainText(query).split(/\s+/).filter(Boolean);
+  const groups = Object.entries(iconGroups)
+    .map(([title, list]) => [title, Object.entries(list).filter(([id, [label, , more = ""]]) => { const text = plainText(`${title} ${label} ${more} ${id}`); return words.every((w) => text.includes(w)); })] as const)
+    .filter(([, list]) => list.length);
+  return (
+    <>
+      <div className="mt-4 flex items-center gap-4">
+        <h3 className="flex-1 text-[15px] font-semibold">Значок</h3>
+        <InputGroup className="h-11 w-52 md:h-9">
+          <InputGroupAddon><IconSearch aria-hidden /></InputGroupAddon>
+          <InputGroupInput type="search" aria-label="Найти значок" placeholder="Найти" value={query} onChange={(e) => setQuery(e.target.value)} className="h-full text-base md:text-[15px]" />
+        </InputGroup>
+      </div>
+      <div ref={showChosen} className="relative mt-2.5 max-h-[292px] overflow-y-auto overscroll-contain border-y border-border py-1">
+        <ToggleGroup type="single" aria-label="Значок" value={value} onValueChange={(icon) => icon && onChange(icon)} className="block w-full">
+          {groups.map(([title, list]) => (
+            <div key={title} role="group" aria-label={title} className="py-1.5">
+              <h4 className="px-1 pb-1 text-[13px] text-muted-foreground">{title}</h4>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1">
+                {list.map(([id, [label, Icon]]) => (
+                  <ToggleGroupItem key={id} value={id} aria-label={label} title={label} className="h-11 active:scale-90 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"><Icon className="size-[22px]" /></ToggleGroupItem>
+                ))}
+              </div>
+            </div>
+          ))}
+        </ToggleGroup>
+        {!groups.length && <p className="py-8 text-center text-[15px] text-muted-foreground">Такого значка нет</p>}
+      </div>
+    </>
   );
 }

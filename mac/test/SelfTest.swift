@@ -133,6 +133,14 @@ import WebKit
         """) as? Bool == true)
         try await js("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
 
+        step = "own colour"
+        try await click("Радар"); try await click("Оформление"); try await until("document.querySelector('[aria-label=\"Свой цвет\"]')"); try await click("Свой цвет"); try await until("document.querySelector('[aria-label=\"Код цвета\"]')")
+        try await fill("[aria-label=\"Код цвета\"]", "#c2410c"); try await click("Docker"); try await shot("look")
+        ok("saved before leaving", await app.page!.flush())
+        let looks = (try await other.send("/api/data").0 as? [String: Any])?["projects"] as? [[String: Any]]
+        ok("own colour and a new icon reach the other device", looks?.first?["color"] as? String == "#c2410c" && looks?.first?["icon"] as? String == "docker")
+        ok("and are shown", try await js("return getComputedStyle(document.querySelector('[role=slider][aria-label=\"Насыщенность и яркость\"] span')).backgroundColor") as? String == "rgb(194, 65, 12)")
+
         step = "files"
         ok("picture goes up and comes back", try await js("""
           const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').fillRect(0, 0, 64, 64);

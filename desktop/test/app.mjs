@@ -101,6 +101,16 @@ try {
   await see("Скопировано");
   ok("chosen records are copied as a list", (await app.evaluate(({ clipboard }) => clipboard.readText())).split(/\r?\n/).includes("- Сеть"));
 
+  // Own colour and a new icon
+  await page.getByRole("navigation").getByRole("button", { name: /Радар/ }).click();
+  await page.getByRole("button", { name: "Оформление", exact: true }).click();
+  await page.getByRole("radio", { name: "Свой цвет" }).click();
+  await page.getByLabel("Код цвета").fill("#c2410c");
+  await page.getByRole("radio", { name: "Docker", exact: true }).click();
+  await page.evaluate(() => window.ideoto.flush());
+  ok("own colour and a new icon reach the other device", (await other.data()).projects.some((p) => p.color === "#c2410c" && p.icon === "docker"));
+  await menu("В работе");
+
   // A picture in a record
   await page.locator("main li[data-pick] button[aria-keyshortcuts]").first().click();
   await page.evaluate(async () => {
