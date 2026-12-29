@@ -18,7 +18,7 @@ npm(join(root, "mac"));
 execFileSync(process.execPath, [join(root, "mac/node_modules/vite/bin/vite.js"), "build", "-c", join(root, "mac/web/vite.config.ts"), "--logLevel", "error"], { cwd: join(root, "mac"), stdio: "inherit", env: { ...process.env, WEB_OUT: join(app, "web") } });
 await bundle({ entryPoints: [join(here, "src/main.ts"), join(here, "src/preload.ts")], outdir: app, bundle: true, minify: true, platform: "node", format: "cjs", target: "node24", external: ["electron"], logLevel: "warning" });
 cpSync(join(here, "icon.png"), join(app, "icon.png"));
-writeFileSync(join(app, "package.json"), JSON.stringify({ name: "ideoto", productName: "Ideoto", version, main: "main.js", description: "Проекты, идеи и заметки на своём сервере", homepage: "https://github.com/deniscorets/ideoto", author: { name: "deniscorets", email: "deniscorets@users.noreply.github.com" } }));
+writeFileSync(join(app, "package.json"), JSON.stringify({ name: "ideoto", productName: "Ideoto", version, main: "main.js", description: "Проекты, идеи и заметки на своём сервере", homepage: "https://github.com/deniscorets/ideoto", desktopName: "ideoto.desktop", author: { name: "deniscorets", email: "deniscorets@users.noreply.github.com" } }));
 
 const files = await build({
   projectDir: here,
@@ -40,9 +40,11 @@ const files = await build({
     // Installs for this user only, without questions and without administrator rights.
     nsis: { artifactName: "Ideoto-Setup.${ext}", oneClick: true, perMachine: false, installerLanguages: ["ru_RU"], language: "1049", deleteAppDataOnUninstall: false },
     linux: { target: [{ target: "AppImage", arch: "x64" }, { target: "deb", arch: "x64" }, { target: "rpm", arch: "x64" }], category: "Office", executableName: "ideoto", syncDesktopName: true },
+    // The newer runtime does not need FUSE 2, which current systems no longer have.
+    toolsets: { appimage: "1.0.3" },
     appImage: { artifactName: "Ideoto.${ext}" },
-    deb: { artifactName: "ideoto.${ext}" },
-    rpm: { artifactName: "ideoto.${ext}" },
+    deb: { artifactName: "ideoto.${ext}", compression: "zst" },
+    rpm: { artifactName: "ideoto.${ext}", compression: "zstd" },
     mac: { target: "dir", identity: "-", hardenedRuntime: false },
   },
 });

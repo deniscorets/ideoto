@@ -44,13 +44,16 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -yqq rpm xvfb >/dev/null
           fi
       - run: npm run build
-      - name: Release
-        run: node build.mjs
-        working-directory: desktop
-      - name: The same with an older number and with access for the tests
+      - name: The release, the same with an older number, and one with access for the tests
         run: |
-          VERSION=0.0.1 UPDATES=http://localhost:4328 OUT="$PWD/build/old" node build.mjs
+          # The first one also downloads the tools for the others.
           INSPECT=1 OUT="$PWD/build/test" node build.mjs --dir
+          node build.mjs > release.log 2>&1 & release=$!
+          VERSION=0.0.1 UPDATES=http://localhost:4328 OUT="$PWD/build/old" node build.mjs > old.log 2>&1 & old=$!
+          wait $release || failed=1
+          wait $old || failed=1
+          cat release.log old.log
+          [ -z "$failed" ]
         working-directory: desktop
       - name: The app
         run: |
@@ -80,7 +83,7 @@ jobs:
         if: runner.os == 'Linux' && !cancelled()
         run: |
           docker run --rm --network host --shm-size 1g -e CI -e DATABASE_URL -e ARGS=--no-sandbox -v "$PWD:$PWD" -w "$PWD/desktop" -v "$(dirname "$(dirname "$(which node)")"):/node:ro" fedora:latest bash -c '
-            dnf install -yq xorg-x11-server-Xvfb xorg-x11-xauth procps-ng >/dev/null && PATH="/node/bin:$PATH" xvfb-run -a node test/update.mjs rpm build/old/dist build/dist'
+            dnf install -yq xorg-x11-server-Xvfb xorg-x11-xauth procps-ng libatomic >/dev/null && PATH="/node/bin:$PATH" xvfb-run -a node test/update.mjs rpm build/old/dist build/dist'
       - uses: actions/upload-artifact@v7
         if: "!cancelled()"
         with:

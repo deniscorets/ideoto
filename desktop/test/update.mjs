@@ -33,8 +33,15 @@ function install() {
   return "/opt/Ideoto/ideoto";
 }
 const args = ["--remote-debugging-port=9333", ...(process.env.ARGS?.split(" ") ?? [])];
-const running = () => (windows ? quiet("tasklist", "/FI", "IMAGENAME eq Ideoto.exe", "/NH").includes("Ideoto.exe") : !!quiet("pgrep", "-f", "[t]ype=renderer.*[iI]deoto|[iI]deoto.*[t]ype=renderer"));
-const kill = () => (windows ? quiet("taskkill", "/F", "/IM", "Ideoto.exe", "/T") : quiet("pkill", "-f", kind === "appimage" ? "deoto.AppImage|/.mount_" : "/opt/Ideoto/ideoto"));
+const mine = kind === "appimage" ? "deoto.AppImage|/.mount_" : "/opt/Ideoto/ideoto";
+const running = () => (windows ? quiet("tasklist", "/FI", "IMAGENAME eq Ideoto.exe", "/NH").includes("Ideoto.exe") : !!quiet("pgrep", "-f", mine));
+async function kill() {
+  const stop = (force) => (windows ? quiet("taskkill", "/F", "/IM", "Ideoto.exe", "/T") : quiet("pkill", force ? "-9" : "-15", "-f", mine));
+  stop();
+  for (let i = 0; i < 40 && running(); i++) await wait(250);
+  if (running()) stop(true);
+  await until("the app is closed", () => !running(), 10);
+}
 async function until(what, test, seconds = 60) {
   for (let i = 0; i < seconds * 4; i++) { if (await test()) return; await wait(250); }
   throw new Error("Waited too long: " + what);
@@ -71,7 +78,7 @@ try {
   ok("installed: " + exe, existsSync(exe));
   // The installer for Windows may open the app by itself.
   await wait(2000);
-  kill();
+  await kill();
   let browser = await open(exe);
   page = await pageWith(browser, "#address");
   await page.locator("#address").fill(one.base);
@@ -91,12 +98,12 @@ try {
   await news.getByRole("button", { name: "Обновить" }).click();
   await Promise.race([closed, page.locator("[data-sonner-toast][data-type=error]").first().waitFor({ timeout: 90000 }).then(async () => { throw new Error("Update: " + (await page.locator("[data-sonner-toast][data-type=error]").first().innerText())); }, () => closed)]);
   ok("downloaded: " + asked.join(", "), true);
+  await until("the old version is gone", () => !running(), 5).catch(() => {});
   await wait(3000);
   await until("the new version opens by itself", running, 90);
   ok("the new version opens by itself", true);
   await wait(3000);
-  kill();
-  await until("the app is closed", () => !running());
+  await kill();
   browser = await open(exe);
   page = await pageWith(browser, "[role=navigation]");
   ok("still signed in after the update", true);
@@ -107,7 +114,7 @@ try {
   const now = await about.innerText();
   ok("the version is now " + version, now.includes("Версия " + version));
   await page.screenshot({ path: join(shots, kind + "-after.png") });
-  kill();
+  await kill();
   if (kind === "nsis") {
     run(join(exe, "..", "Uninstall Ideoto.exe"), "/S");
     await until("uninstalled", () => !existsSync(exe));
@@ -118,6 +125,6 @@ try {
 } catch (e) {
   console.log("asked for: " + asked.join(", "));
   await page?.screenshot({ path: join(shots, kind + "-stop.png") }).catch(() => {});
-  kill();
+  await kill();
   finish(e);
 }
