@@ -47,3 +47,6 @@ next-env.d.ts
 # Mac app
 /mac/build/
 /mac/node_modules/
+
+# Server archive
+/deploy/build/

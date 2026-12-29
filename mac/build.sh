@@ -37,5 +37,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
+chmod -R u+rwX,go+rX "$APP"
 codesign --force --sign - "$APP"
 echo "$APP"

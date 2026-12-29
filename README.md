@@ -24,7 +24,11 @@
 
 ## Приложение для Mac
 
-Нужен Mac с процессором Apple и macOS 14 или новее. Установка (закройте Ideoto, если он уже открыт):
+Нужен Mac с процессором Apple и macOS 14 или новее. Скачайте [Ideoto.dmg](https://github.com/deniscorets/ideoto/releases/latest/download/Ideoto.dmg), откройте и перетащите Ideoto в «Программы».
+
+Приложение не заверено у Apple, поэтому в первый раз macOS его не откроет. Закройте предупреждение и нажмите «Всё равно открыть» внизу страницы «Системные настройки → Конфиденциальность и безопасность». Это нужно один раз.
+
+То же самое в Терминале, без предупреждений (закройте Ideoto, если он уже открыт):
 
 ```sh
 curl -fL -o /tmp/Ideoto.zip https://github.com/deniscorets/ideoto/releases/latest/download/Ideoto.zip
@@ -33,7 +37,7 @@ ditto -x -k /tmp/Ideoto.zip /Applications
 open /Applications/Ideoto.app
 ```
 
-Дальше приложение обновляется само: «Настройки → Приложение» или «Ideoto → Проверить обновления…». Приложение не заверено у Apple, поэтому копию, скачанную браузером, macOS может не открыть. С командами выше такого не будет.
+Дальше приложение обновляется само: «Настройки → Приложение» или «Ideoto → Проверить обновления…».
 
 Код лежит в `mac`. Интерфейс тот же, что на сайте, но встроен в приложение: от сервера нужны только данные. Сборка (нужны Node.js и `xcode-select --install`): `mac/build.sh`, результат в `mac/build/Ideoto.app`.
 
@@ -44,9 +48,11 @@ open /Applications/Ideoto.app
 ```sh
 npm version 0.2.1 --no-git-tag-version      # номер один для сервера и приложения
 git commit -am "Ideoto 0.2.1" && git tag v0.2.1 && git push origin main v0.2.1
-mac/build.sh
-ditto -c -k --keepParent mac/build/Ideoto.app mac/build/Ideoto.zip
-gh release create v0.2.1 mac/build/Ideoto.zip --title "Ideoto 0.2.1" --notes "Что нового"
+mac/build.sh && mac/pack.sh                 # Ideoto.zip и Ideoto.dmg
+docker buildx build --platform linux/amd64 --load -t deniscorets/ideoto:0.2.1 .
+deploy/bundle.sh                            # ideoto-server.tar.gz
+docker push deniscorets/ideoto:0.2.1 && docker push deniscorets/ideoto:latest
+gh release create v0.2.1 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz --title "Ideoto 0.2.1" --notes "Что нового"
 ```
 
-Приложения находят новую версию по последнему релизу, файл в нём должен называться `Ideoto.zip`. Образ для сервера: `deploy/README.md`.
+Приложения находят новую версию по последнему релизу, файл в нём должен называться `Ideoto.zip`. Установка сервера: `deploy/README.md`.

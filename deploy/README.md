@@ -3,15 +3,22 @@
 Нужны сервер linux/amd64 с Docker и Compose и reverse proxy с https для вашего домена.
 Ниже `user@server` и `ideoto.example.com` замените на свои.
 
-## 1. Скопировать два файла (на Mac)
+## 1. Скопировать файлы
+
+**Из архива.** Скачайте [ideoto-server.tar.gz](https://github.com/deniscorets/ideoto/releases/latest/download/ideoto-server.tar.gz) и положите на сервер. Внутри образ Ideoto и всё, что нужно для запуска, Docker Hub понадобится только для базы (`postgres:17-alpine`).
+
+```sh
+tar -xzf ideoto-server.tar.gz && mv ideoto-server ~/ideoto && cd ~/ideoto
+docker load -i image.tar && rm image.tar
+```
+
+**Или из папки проекта на Mac.** Тогда образ скачается с Docker Hub сам.
 
 ```sh
 ssh user@server 'mkdir -p ~/ideoto'
 cd ~/Projects/ideoto/deploy
 scp compose.yaml .env.example user@server:ideoto/
 ```
-
-Само приложение скачается с Docker Hub: `deniscorets/ideoto`. Если репозиторий закрытый, на сервере сначала нужен `docker login`.
 
 ## 2. Настройки (на сервере)
 
@@ -79,14 +86,9 @@ location / {
 
 - Состояние: `docker compose ps`, журнал: `docker compose logs app --tail 50`.
 - Обновление: `docker compose pull && docker compose up -d`. База обновится сама.
+- Обновление из архива, без Docker Hub: `tar -xzf ideoto-server.tar.gz && docker load -i ideoto-server/image.tar && docker compose up -d`. Свой `.env` при этом не меняется, новый `compose.yaml` лежит в `ideoto-server`.
 - Оставить только сервер для приложения, без сайта: `WEB=off` в `.env`, затем `docker compose up -d`. Ideoto в браузере и на iPhone при этом перестанет открываться.
 - Закрепить версию: `VERSION=0.2.0` в `.env`.
-
-Выпуск новой версии (на Mac, в папке проекта):
-
-```sh
-docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.1 -t deniscorets/ideoto:latest .
-```
 
 Данные:
 
