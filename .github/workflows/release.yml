@@ -1,0 +1,41 @@
+# Puts the files of a finished build into a draft release, so that they do not travel through a home connection.
+# The files for the Mac and the server are added by hand, then the draft is published.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: "Number of the desktop run", required: true }
+      tag: { description: "Tag, for example v0.2.5", required: true }
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - run: |
+          [ "$(gh run view "$RUN" --json conclusion -q .conclusion)" = success ]
+          gh run download "$RUN" -p 'release-*' -D files
+          [ "$(find files -type f | wc -l)" -eq 7 ]
+          python3 - <<'PY'
+          import base64, glob, hashlib, os, re
+          lists = glob.glob("files/*/latest*.yml")
+          assert len(lists) == 2
+          for path in lists:
+              text = open(path).read()
+              assert f"version: {os.environ['TAG'][1:]}\n" in text, path
+              found = re.findall(r"- url: (\S+)\n\s+sha512: (\S+)", text)
+              assert found, path
+              for name, digest in found:
+                  data = open(os.path.join(os.path.dirname(path), name), "rb").read()
+                  assert base64.b64encode(hashlib.sha512(data).digest()).decode() == digest, name
+                  print("digest ok", name)
+          PY
+          gh release create "$TAG" --draft --verify-tag --title "Ideoto ${TAG#v}" --notes "" files/*/*
