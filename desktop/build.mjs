@@ -42,7 +42,8 @@ const files = await build({
     win: { target: [{ target: "nsis", arch }] },
     // Installs for this user only, without questions and without administrator rights.
     nsis: { artifactName: "Ideoto-Setup.${ext}", oneClick: true, perMachine: false, installerLanguages: ["ru_RU"], language: "1049", deleteAppDataOnUninstall: false },
-    linux: { target: [{ target: "AppImage", arch }, { target: "deb", arch }, { target: "rpm", arch }], category: "Office", executableName: "ideoto", syncDesktopName: true },
+    // Linux looks for icons only in its own sizes, up to 512: with a single 1024 one the app has no icon.
+    linux: { icon: join(here, "icons"), target: [{ target: "AppImage", arch }, { target: "deb", arch }, { target: "rpm", arch }], category: "Office", executableName: "ideoto", syncDesktopName: true },
     // The newer runtime does not need FUSE 2, which current systems no longer have.
     toolsets: { appimage: "1.0.3" },
     appImage: { artifactName: "Ideoto.${ext}" },

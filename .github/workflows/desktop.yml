@@ -57,6 +57,20 @@ jobs:
           cat release.log old.log; ls -l build/dist
           [ -z "$failed" ]
         working-directory: desktop
+      - name: Icons in the packages
+        if: runner.os == 'Linux'
+        run: |
+          rpm -qlp build/dist/ideoto.rpm > rpm.txt; dpkg -c build/dist/ideoto.deb > deb.txt
+          for size in 16 24 32 48 64 128 256 512; do
+            for list in rpm.txt deb.txt; do grep -q "/usr/share/icons/hicolor/${size}x$size/apps/ideoto.png" $list || { echo "FAIL no icon $size in $list"; exit 1; }; done
+          done
+        working-directory: desktop
+      - name: Icon of the rpm, on Fedora
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/app:ro" fedora:latest bash -c '
+            dnf install -yq hicolor-icon-theme adwaita-icon-theme gtk4 python3-gobject gobject-introspection >/dev/null && rpm -i --nodeps --noscripts /app/build/dist/ideoto.rpm && python3 /app/test/icon.py'
+        working-directory: desktop
       - name: The app
         run: |
           if [ "$RUNNER_OS" = Windows ]; then node test/app.mjs build/test/dist/win-unpacked/Ideoto.exe build/shots
