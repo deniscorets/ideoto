@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-// The same interface as on the site, built as plain files that the Mac app carries inside.
+// The same interface as on the site, built as plain files that the apps for Mac, Windows and Linux carry inside.
 export default defineConfig({
   root: at("."),
   plugins: [tailwindcss()],

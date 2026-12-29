@@ -1,0 +1,99 @@
+# Builds the apps for Windows and Linux and tries them out. The files are taken from the run into the release.
+name: desktop
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [desktop]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
+      - run: npm ci && npm --prefix mac ci && npm --prefix desktop ci
+      - name: Postgres
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            "$PGBIN/initdb" -D "$RUNNER_TEMP/pg" -U postgres -A trust -E UTF8 --locale=C >/dev/null
+            "$PGBIN/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -w start
+          else
+            sudo systemctl start postgresql
+            sudo -u postgres psql -qc "alter user postgres password 'ci'"
+            sudo apt-get update -qq && sudo apt-get install -yqq rpm xvfb >/dev/null
+          fi
+      - run: npm run build
+      - name: Release
+        run: node build.mjs
+        working-directory: desktop
+      - name: The same with an older number and with access for the tests
+        run: |
+          VERSION=0.0.1 UPDATES=http://localhost:4328 OUT="$PWD/build/old" node build.mjs
+          INSPECT=1 OUT="$PWD/build/test" node build.mjs --dir
+        working-directory: desktop
+      - name: The app
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then node test/app.mjs build/test/dist/win-unpacked/Ideoto.exe build/shots
+          else
+            # In a package the sandbox is set up by the installer.
+            sudo chown root build/test/dist/linux-unpacked/chrome-sandbox && sudo chmod 4755 build/test/dist/linux-unpacked/chrome-sandbox
+            xvfb-run -a node test/app.mjs build/test/dist/linux-unpacked/ideoto build/shots
+          fi
+        working-directory: desktop
+      - name: Windows installer and update
+        if: runner.os == 'Windows' && !cancelled()
+        run: node test/update.mjs nsis build/old/dist build/dist
+        working-directory: desktop
+      - name: AppImage and update
+        if: runner.os == 'Linux' && !cancelled()
+        run: xvfb-run -a node test/update.mjs appimage build/old/dist build/dist
+        working-directory: desktop
+      - name: deb and update
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          # There is nobody to type the password into the system dialog.
+          mkdir -p "$RUNNER_TEMP/bin" && printf '#!/bin/sh\n[ "$1" = --disable-internal-agent ] && shift\nexec sudo "$@"\n' > "$RUNNER_TEMP/bin/pkexec" && chmod +x "$RUNNER_TEMP/bin/pkexec"
+          PATH="$RUNNER_TEMP/bin:$PATH" xvfb-run -a node test/update.mjs deb build/old/dist build/dist
+        working-directory: desktop
+      - name: rpm and update, on Fedora
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          docker run --rm --network host --shm-size 1g -e CI -e DATABASE_URL -e ARGS=--no-sandbox -v "$PWD:$PWD" -w "$PWD/desktop" -v "$(dirname "$(dirname "$(which node)")"):/node:ro" fedora:latest bash -c '
+            dnf install -yq xorg-x11-server-Xvfb xorg-x11-xauth procps-ng >/dev/null && PATH="/node/bin:$PATH" xvfb-run -a node test/update.mjs rpm build/old/dist build/dist'
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: shots-${{ runner.os }}
+          path: desktop/build/shots
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            desktop/build/dist/*.exe
+            desktop/build/dist/*.AppImage
+            desktop/build/dist/*.deb
+            desktop/build/dist/*.rpm
+            desktop/build/dist/*.blockmap
+            desktop/build/dist/latest*.yml

@@ -13,6 +13,9 @@ import "./app.css";
 
 const root = createRoot(document.getElementById("root")!), over = createRoot(document.getElementById("over")!);
 
+// On a Mac the page reaches under the window buttons, elsewhere the window has a frame.
+if (!window.desktop) document.documentElement.dataset.shell = "mac";
+
 // The web view does not hand over files in the body of a request, only plain bytes.
 const send = window.fetch.bind(window);
 window.fetch = async (input, init) => send(input, init?.body instanceof Blob ? { ...init, body: await init.body.arrayBuffer() } : init);

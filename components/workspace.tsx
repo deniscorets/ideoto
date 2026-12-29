@@ -67,6 +67,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
   const [query, setQuery] = useState("");
   const [idea, setIdea] = useState("");
   const [me, setMe] = useState(signedIn);
+  const mac = useSyncExternalStore(() => () => {}, () => /Mac|iPhone|iPad/.test(navigator.platform), () => true);
   const search = useRef<HTMLInputElement>(null);
 
   // On a phone the sections are a page of their own, "menu". Beside a wide page they are always in sight.
@@ -327,7 +328,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
             <InputGroup className="h-11 border-transparent bg-secondary min-[820px]:h-9 dark:bg-secondary">
               <InputGroupAddon><IconSearch className="size-[18px]" /></InputGroupAddon>
               <InputGroupInput ref={search} type="search" aria-label="Поиск" placeholder="Поиск" value={query} onChange={(e) => setQuery(e.target.value)} className="text-[17px] md:text-[17px] min-[820px]:text-[15px]" />
-              <InputGroupAddon align="inline-end" className="hidden font-normal min-[820px]:flex">⌘K</InputGroupAddon>
+              <InputGroupAddon align="inline-end" className="hidden font-normal min-[820px]:flex">{mac ? "⌘K" : "Ctrl K"}</InputGroupAddon>
             </InputGroup>
           </SidebarHeader>
           <SidebarContent className="px-2 min-[820px]:px-1">

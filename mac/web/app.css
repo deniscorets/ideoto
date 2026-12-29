@@ -9,11 +9,11 @@ html {
   --font-jetbrains: "JetBrains Mono Variable";
 }
 /* The page reaches the top edge of the window, where the window buttons are. */
-[data-slot="sidebar-header"] {
+[data-shell="mac"] [data-slot="sidebar-header"] {
   padding-top: 42px !important;
 }
 @media (max-width: 819px) {
-  main > div > div {
+  [data-shell="mac"] main > div > div {
     padding-top: 48px !important;
   }
 }

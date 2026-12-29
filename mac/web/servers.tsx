@@ -9,7 +9,7 @@ import { app, type Server } from "./bridge";
 
 export const screen = "fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-background px-4 py-14";
 
-/** The servers this Mac knows and a field for a new one. */
+/** The servers this computer knows and a field for a new one. */
 export function Servers({ initial, current, onClose }: { initial: Server[]; current?: string; onClose?: () => void }) {
   const [servers, setServers] = useState(initial);
   const [address, setAddress] = useState("");
@@ -70,7 +70,7 @@ export function Servers({ initial, current, onClose }: { initial: Server[]; curr
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Убрать {removing?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>Этот Mac забудет адрес и вход. Данные на сервере останутся.</AlertDialogDescription>
+            <AlertDialogDescription>Приложение забудет адрес и вход. Данные на сервере останутся.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11">Отмена</AlertDialogCancel>

@@ -2,7 +2,7 @@ import { adminClient, usernameClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { minPassword } from "./rules";
 
-// The library accepts only http addresses, and the page of the Mac app has one of its own.
+// The library accepts only http addresses, and the page inside the apps has one of its own.
 const base = "http://app", inApp = typeof location !== "undefined" && location.protocol === "ideoto:";
 const viaApp = { baseURL: base, fetchOptions: { customFetchImpl: (url: string | URL | Request, init?: RequestInit) => fetch(String(url).replace(base, ""), init) } };
 

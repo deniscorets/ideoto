@@ -48,5 +48,9 @@ next-env.d.ts
 /mac/build/
 /mac/node_modules/
 
+# Apps for Windows and Linux
+/desktop/build/
+/desktop/node_modules/
+
 # Server archive
 /deploy/build/
