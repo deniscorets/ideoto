@@ -1,6 +1,6 @@
 # Ideoto
 
-Место для своих проектов: идеи, планы, то, что сейчас в работе, и заметки рядом. Ideoto стоит на вашем сервере, данные лежат в вашей базе. Открывается в браузере, на iPhone и в приложении для Mac.
+Место для своих проектов: идеи, планы, то, что сейчас в работе, и заметки рядом. Ideoto стоит на вашем сервере, данные лежат в вашей базе. Открывается в браузере, на iPhone и в приложениях для Mac, Windows и Linux.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/overview-dark.png">
@@ -26,7 +26,7 @@
 
 1. **Сервер.** Нужны Docker на linux/amd64 и домен с https. Возьмите [ideoto-server.tar.gz](https://github.com/deniscorets/ideoto/releases/latest/download/ideoto-server.tar.gz) и следуйте [инструкции](deploy/README.md). Копии базы делаются каждую ночь.
 2. **iPhone.** Откройте свой адрес в Safari и выберите «Поделиться → На экран „Домой“».
-3. **Mac.** Поставьте приложение, как описано ниже, и укажите адрес сервера. Если нужно только оно, сайт на сервере можно выключить: `WEB=off`.
+3. **Mac, Windows, Linux.** Поставьте приложение, как описано ниже, и укажите адрес сервера. Если браузер и iPhone не нужны, сайт на сервере можно выключить: `WEB=off`.
 
 Для работы нужна связь с сервером, без интернета Ideoto не открывается.
 
@@ -48,6 +48,23 @@ open /Applications/Ideoto.app
 Дальше приложение обновляется само: «Настройки → Приложение» или «Ideoto → Проверить обновления…».
 
 Код лежит в `mac`. Интерфейс тот же, что на сайте, но встроен в приложение: от сервера нужны только данные. Сборка (нужны Node.js и `xcode-select --install`): `mac/build.sh`, результат в `mac/build/Ideoto.app`.
+
+## Приложение для Windows и Linux
+
+Нужен 64-разрядный процессор Intel или AMD. Файлы последней версии:
+
+| Система | Файл | Установка |
+|---|---|---|
+| Windows 10 и 11 | [Ideoto-Setup.exe](https://github.com/deniscorets/ideoto/releases/latest/download/Ideoto-Setup.exe) | открыть, права администратора не нужны |
+| Ubuntu, Debian | [ideoto.deb](https://github.com/deniscorets/ideoto/releases/latest/download/ideoto.deb) | `sudo apt install ./ideoto.deb` |
+| Fedora и похожие | [ideoto.rpm](https://github.com/deniscorets/ideoto/releases/latest/download/ideoto.rpm) | `sudo dnf install ./ideoto.rpm` |
+| Другой Linux | [Ideoto.AppImage](https://github.com/deniscorets/ideoto/releases/latest/download/Ideoto.AppImage) | `chmod +x Ideoto.AppImage`, затем открыть |
+
+У установщика для Windows нет платной подписи, поэтому SmartScreen может показать предупреждение: «Подробнее», затем «Выполнить в любом случае».
+
+Приложение обновляется само, как и на Mac. Для deb и rpm система при этом спросит пароль администратора. Меню открывается клавишей Alt.
+
+Код лежит в `desktop`: оболочка на Electron, интерфейс общий с приложением для Mac. Сборка для той системы, на которой запущена: `cd desktop && npm ci && npm run build`, результат в `desktop/build/dist`. Проверки: `desktop/test`, на GitHub их запускает `.github/workflows/desktop.yml`.
 
 ## Разработка
 
@@ -74,12 +91,17 @@ Next.js, React, Tailwind, shadcn/ui, Tabler Icons, Postgres и better-auth. Ну
 Номер состоит из трёх цифр от 0 до 9: после `0.1.9` идёт `0.2.0`, после `0.9.9` идёт `1.0.0`.
 
 ```sh
-npm version 0.2.1 --no-git-tag-version      # номер один для сервера и приложения
+npm version 0.2.1 --no-git-tag-version      # номер один для сервера и приложений
 git commit -am "Ideoto 0.2.1" && git tag v0.2.1 && git push origin main v0.2.1
 mac/build.sh && mac/pack.sh                 # Ideoto.zip и Ideoto.dmg
 deploy/bundle.sh                            # ideoto-server.tar.gz
 docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.1 -t deniscorets/ideoto:latest .
-gh release create v0.2.1 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz --title "Ideoto 0.2.1" --notes "Что нового"
+
+# Windows и Linux собирает и проверяет GitHub, когда приходит тег
+gh run watch $(gh run list -w desktop -b v0.2.1 -L 1 --json databaseId -q '.[0].databaseId') --exit-status
+rm -rf desktop/build/release && gh run download $(gh run list -w desktop -b v0.2.1 -L 1 --json databaseId -q '.[0].databaseId') -p 'release-*' -D desktop/build/release
+
+gh release create v0.2.1 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz desktop/build/release/*/* --title "Ideoto 0.2.1" --notes "Что нового"
 ```
 
-Приложения находят новую версию по последнему релизу, файл в нём должен называться `Ideoto.zip`. Установка сервера: `deploy/README.md`.
+Приложения находят новую версию по последнему релизу, в нём должны быть `Ideoto.zip` для Mac, `latest.yml` для Windows и `latest-linux.yml` для Linux. Поэтому все файлы выкладываются сразу. Установка сервера: `deploy/README.md`.

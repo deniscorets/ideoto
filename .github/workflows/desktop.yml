@@ -41,7 +41,7 @@ jobs:
           else
             sudo systemctl start postgresql
             sudo -u postgres psql -qc "alter user postgres password 'ci'"
-            sudo apt-get update -qq && sudo apt-get install -yqq rpm zstd xvfb >/dev/null
+            sudo apt-get update -qq && sudo apt-get install -yqq rpm xvfb >/dev/null
           fi
       - run: npm run build
       - name: The release, the same with an older number, and one with access for the tests
@@ -49,6 +49,7 @@ jobs:
         run: |
           # The first one also downloads the tools for the others.
           INSPECT=1 OUT="$PWD/build/test" node build.mjs --dir
+          export WEB="$PWD/build/test/app/web"
           node build.mjs > release.log 2>&1 & release=$!
           VERSION=0.0.1 UPDATES=http://localhost:4328 OUT="$PWD/build/old" node build.mjs > old.log 2>&1 & old=$!
           wait $release || failed=1

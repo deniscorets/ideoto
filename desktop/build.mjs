@@ -1,5 +1,6 @@
 // Builds the app for the system it runs on: on Windows an installer, on Linux an AppImage, a deb and an rpm package (rpm needs rpmbuild).
-// Usage: node build.mjs [--dir]. With --dir only the unpacked app is made. VERSION, OUT, INSPECT=1 and UPDATES (an address to update from instead of GitHub) are for the tests.
+// Usage: node build.mjs [--dir]. With --dir only the unpacked app is made. For the tests: VERSION, OUT, INSPECT=1, UPDATES (an address to update from instead of GitHub)
+// and WEB (the interface from an earlier build).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +16,8 @@ mkdirSync(app, { recursive: true });
 npm(root);
 npm(join(root, "mac"));
 // The interface is shared with the Mac app.
-execFileSync(process.execPath, [join(root, "mac/node_modules/vite/bin/vite.js"), "build", "-c", join(root, "mac/web/vite.config.ts"), "--logLevel", "error"], { cwd: join(root, "mac"), stdio: "inherit", env: { ...process.env, WEB_OUT: join(app, "web") } });
+if (process.env.WEB) cpSync(process.env.WEB, join(app, "web"), { recursive: true });
+else execFileSync(process.execPath, [join(root, "mac/node_modules/vite/bin/vite.js"), "build", "-c", join(root, "mac/web/vite.config.ts"), "--logLevel", "error"], { cwd: join(root, "mac"), stdio: "inherit", env: { ...process.env, WEB_OUT: join(app, "web") } });
 await bundle({ entryPoints: [join(here, "src/main.ts"), join(here, "src/preload.ts")], outdir: app, bundle: true, minify: true, platform: "node", format: "cjs", target: "node24", external: ["electron"], logLevel: "warning" });
 cpSync(join(here, "icon.png"), join(app, "icon.png"));
 writeFileSync(join(app, "package.json"), JSON.stringify({ name: "ideoto", productName: "Ideoto", version, main: "main.js", description: "Проекты, идеи и заметки на своём сервере", homepage: "https://github.com/deniscorets/ideoto", desktopName: "ideoto.desktop", author: { name: "deniscorets", email: "deniscorets@users.noreply.github.com" } }));
@@ -43,8 +45,8 @@ const files = await build({
     // The newer runtime does not need FUSE 2, which current systems no longer have.
     toolsets: { appimage: "1.0.3" },
     appImage: { artifactName: "Ideoto.${ext}" },
-    deb: { artifactName: "ideoto.${ext}", compression: "zst" },
-    rpm: { artifactName: "ideoto.${ext}", fpm: ["--rpm-compression", "zstd"] },
+    deb: { artifactName: "ideoto.${ext}", compression: process.env.UPDATES ? "gz" : "xz" },
+    rpm: { artifactName: "ideoto.${ext}", compression: process.env.UPDATES ? "gzip" : "xz" },
     mac: { target: "dir", identity: "-", hardenedRuntime: false },
   },
 });
