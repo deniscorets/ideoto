@@ -1,15 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Welcome } from "@/components/welcome";
 import { authClient, explain } from "@/lib/auth-client";
 import { loginHint, minPassword } from "@/lib/rules";
-import { createFirstUser } from "./actions";
 
-export function LoginForm({ first, needsCode }: { first: boolean; needsCode: boolean }) {
+export function LoginForm({ first, needsCode, footer }: { first: boolean; needsCode: boolean; footer?: React.ReactNode }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -21,8 +20,8 @@ export function LoginForm({ first, needsCode }: { first: boolean; needsCode: boo
     setError(undefined);
     try {
       if (first) {
-        const problem = await createFirstUser({ name: String(data.get("name")), username, password, code: String(data.get("code") ?? "") });
-        if (problem) return setError(problem);
+        const r = await fetch("/api/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: data.get("name"), username, password, code: data.get("code") }) });
+        if (!r.ok) return setError((await r.json().catch(() => null))?.problem ?? "Не получилось. Попробуйте ещё раз.");
       }
       const { error } = await authClient.signIn.username({ username, password });
       if (error) return setError(explain(error));
@@ -35,13 +34,8 @@ export function LoginForm({ first, needsCode }: { first: boolean; needsCode: boo
   }
 
   return (
-    <div className="w-full max-w-[380px]">
-      <div className="mb-6 flex flex-col items-center gap-3 text-center">
-        <Logo className="size-14 rounded-[14px] shadow-md" />
-        <h1 className="text-[26px] font-bold tracking-tight">{first ? "Добро пожаловать в Ideoto" : "Вход в Ideoto"}</h1>
-        {first && <p className="text-muted-foreground">Создайте первый аккаунт. Он будет администратором и сможет добавлять других людей.</p>}
-      </div>
-      <form onSubmit={submit} className="rounded-2xl bg-card p-5 shadow-[0_0_0_1px_var(--border),0_8px_30px_#0000000f]">
+    <Welcome title={first ? "Добро пожаловать в Ideoto" : "Вход в Ideoto"} hint={first && "Создайте первый аккаунт. Он будет администратором и сможет добавлять других людей."} footer={footer}>
+      <form onSubmit={submit}>
         <FieldGroup className="gap-4">
           {first && needsCode && (
             <Field>
@@ -70,6 +64,6 @@ export function LoginForm({ first, needsCode }: { first: boolean; needsCode: boo
           <Button type="submit" disabled={busy} className="h-11 text-base font-semibold">{first ? "Создать аккаунт" : "Войти"}</Button>
         </FieldGroup>
       </form>
-    </div>
+    </Welcome>
   );
 }

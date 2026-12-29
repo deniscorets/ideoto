@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Вход в Ideoto" };
 
 export default function Page() {
   return (
-    <main className="grid min-h-dvh place-items-center bg-sidebar px-4 py-[max(1.5rem,env(safe-area-inset-top))]">
+    <main className="grid min-h-dvh place-items-center bg-background px-4 py-[max(1.5rem,env(safe-area-inset-top))]">
       <Suspense>
         <Login />
       </Suspense>

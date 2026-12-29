@@ -2,7 +2,11 @@ import { adminClient, usernameClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { minPassword } from "./rules";
 
-export const authClient = createAuthClient({ plugins: [usernameClient(), adminClient()] });
+// The library accepts only http addresses, and the page of the Mac app has one of its own.
+const base = "http://app", inApp = typeof location !== "undefined" && location.protocol === "ideoto:";
+const viaApp = { baseURL: base, fetchOptions: { customFetchImpl: (url: string | URL | Request, init?: RequestInit) => fetch(String(url).replace(base, ""), init) } };
+
+export const authClient = createAuthClient({ plugins: [usernameClient(), adminClient()], ...(inApp ? viaApp : {}) });
 
 const messages: Record<string, string> = {
   INVALID_USERNAME_OR_PASSWORD: "Неверный логин или пароль",

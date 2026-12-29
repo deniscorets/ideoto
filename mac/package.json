@@ -1,0 +1,14 @@
+{
+  "name": "ideoto-mac",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "./build.sh"
+  },
+  "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@fontsource-variable/onest": "^6.0.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "vite": "^8.4.6"
+  }
+}

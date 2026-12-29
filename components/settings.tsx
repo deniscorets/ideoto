@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { IconDeviceDesktop, IconDeviceMobile, IconKey, IconLogout, IconSettings, IconTrash, IconUserPlus } from "@tabler/icons-react";
+import { IconDeviceDesktop, IconDeviceMobile, IconKey, IconLogout, IconServer2, IconSettings, IconTrash, IconUserPlus } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,24 @@ import { PhotoCropper } from "./photo-cropper";
 import { Transfer } from "./transfer";
 import { UserAvatar } from "./user-avatar";
 
-export function SettingsPage({ me, onMe, onData }: { me: User; onMe: (u: User) => void; onData: (data: Workspace) => void }) {
+/** The server an app is connected to. The site has none to choose. */
+export type ServerLink = { name: string; onChange: () => void; /** What the app tells about itself. */ about?: React.ReactNode };
+
+export function SettingsPage({ me, onMe, onData, server }: { me: User; onMe: (u: User) => void; onData: (data: Workspace) => void; server?: ServerLink }) {
   return (
     <>
       <h2 className="mb-2 flex items-center gap-3 text-[30px] font-bold tracking-tight"><IconSettings size={31} className="text-muted-foreground" /> Настройки</h2>
       <Profile me={me} onMe={onMe} />
+      {server && (
+        <Section title="Сервер">
+          <div className="flex items-center gap-3">
+            <IconServer2 className="size-[22px] shrink-0 text-tone" />
+            <span className="min-w-0 truncate text-[17px]">{server.name}</span>
+            <Button variant="secondary" onClick={server.onChange} className="ml-auto h-10 px-3.5 text-[15px]">Сменить</Button>
+          </div>
+        </Section>
+      )}
+      {server?.about}
       <Look />
       <Install />
       <Section title="Импорт и экспорт"><Transfer onData={onData} /></Section>
@@ -41,7 +54,7 @@ export function SettingsPage({ me, onMe, onData }: { me: User; onMe: (u: User) =
   );
 }
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+export function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section aria-label={title} className="mt-9">
       <div className="mb-4 flex min-h-10 items-center justify-between gap-3 border-b border-border">

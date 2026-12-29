@@ -38,8 +38,9 @@ export function MemoRows({ memos, projects, onOpen }: { memos: Memo[]; projects?
 
 const alone = "-";
 export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, onTag, allTags }: { memo: Memo; projects: Project[]; wide: boolean; onBack: () => void; onChange: (m: Memo) => void; onDelete: () => void; onTag: (tag: string) => void; allTags: string[] }) {
-  const [reading, setReading] = useState(false);
-  const [fresh] = useState(!m.text);
+  // A finished Markdown page opens for reading. The editor takes the cursor when writing was asked for: in a new note or by the button.
+  const [reading, setReading] = useState(!!m.text.trim() && m.format === "markdown");
+  const [writing, setWriting] = useState(!m.text);
   const loose = looseTags(m);
   const isMarkdown = m.format === "markdown", read = reading && isMarkdown;
   return (
@@ -49,7 +50,7 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, 
         <ToggleGroup type="single" aria-label="Формат" spacing={0} value={m.format} onValueChange={(f) => f && onChange({ ...m, format: f as Memo["format"] })} className="rounded-[10px] bg-secondary p-0.5">
           {([["text", "Текст"], ["markdown", "Markdown"]] as const).map(([id, name]) => <ToggleGroupItem key={id} value={id} className="h-9 rounded-lg! px-2.5! text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{name}</ToggleGroupItem>)}
         </ToggleGroup>
-        {isMarkdown && <Button variant="ghost" onClick={() => setReading(!reading)} className="h-10 px-2.5 text-[15px] font-normal">{read ? <><IconPencil className="size-5" /> Править</> : <><IconEye className="size-5" /> Просмотр</>}</Button>}
+        {isMarkdown && <Button variant="ghost" onClick={() => { setReading(!reading); setWriting(reading); }} className="h-10 px-2.5 text-[15px] font-normal">{read ? <><IconPencil className="size-5" /> Править</> : <><IconEye className="size-5" /> Просмотр</>}</Button>}
         <span className="flex min-w-0 grow items-center justify-end gap-1">
           <Select value={m.projectId ?? alone} onValueChange={(id) => onChange({ ...m, projectId: id === alone ? null : id })}>
             <SelectTrigger aria-label="Проект" className="h-10! min-w-0 max-w-52 border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
@@ -64,7 +65,7 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, 
       <TagButtons tags={loose} onTag={onTag} className="mb-4">
         <TagPicker all={allTags} own={tagsOf(m)} onAdd={(t) => onChange({ ...m, tags: [...m.tags, t] })} onDrop={(t) => onChange({ ...m, tags: m.tags.filter((x) => x !== t), text: dropTag(m.text, t) })} className={loose.length ? "" : "-ml-3"} />
       </TagButtons>
-      {read ? <MemoView text={m.text} onTag={onTag} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} isMarkdown={isMarkdown} autoFocus={fresh} onChange={(text) => onChange({ ...m, text })} />}
+      {read ? <MemoView text={m.text} onTag={onTag} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} isMarkdown={isMarkdown} autoFocus={writing} onChange={(text) => onChange({ ...m, text })} />}
     </article>
   );
 }

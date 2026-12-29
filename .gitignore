@@ -43,3 +43,7 @@ next-env.d.ts
 
 # database copies
 /deploy/backups
+
+# Mac app
+/mac/build/
+/mac/node_modules/

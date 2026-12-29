@@ -21,3 +21,30 @@
 
 Файл `.env` не попадает в git. Данные лежат в томе Docker `ideoto_data`.
 Копия базы: `docker compose exec -T db pg_dump -U ideoto ideoto > ideoto.sql`
+
+## Приложение для Mac
+
+Нужен Mac с процессором Apple и macOS 14 или новее. Установка (закройте Ideoto, если он уже открыт):
+
+```sh
+curl -fL -o /tmp/Ideoto.zip https://github.com/deniscorets/ideoto/releases/latest/download/Ideoto.zip
+rm -rf /Applications/Ideoto.app
+ditto -x -k /tmp/Ideoto.zip /Applications
+open /Applications/Ideoto.app
+```
+
+Дальше приложение обновляется само: «Настройки → Приложение» или «Ideoto → Проверить обновления…». Приложение не заверено у Apple, поэтому копию, скачанную браузером, macOS может не открыть. С командами выше такого не будет.
+
+Код лежит в `mac`. Интерфейс тот же, что на сайте, но встроен в приложение: от сервера нужны только данные. Сборка (нужны Node.js и `xcode-select --install`): `mac/build.sh`, результат в `mac/build/Ideoto.app`.
+
+## Выпуск версии
+
+```sh
+npm version 0.2.0 --no-git-tag-version      # номер один для сервера и приложения
+git commit -am "Ideoto 0.2.0" && git tag v0.2.0 && git push origin main v0.2.0
+mac/build.sh
+ditto -c -k --keepParent mac/build/Ideoto.app mac/build/Ideoto.zip
+gh release create v0.2.0 mac/build/Ideoto.zip --title "Ideoto 0.2.0" --notes "Что нового"
+```
+
+Приложения находят новую версию по последнему релизу, файл в нём должен называться `Ideoto.zip`. Образ для сервера: `deploy/README.md`.

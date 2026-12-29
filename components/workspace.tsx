@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig, motion, Reorder, useDragControls } from "motion/react";
-import { IconArchive, IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconNote, IconFilePlus, IconHash, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
+import { IconArchive, IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconNote, IconFilePlus, IconHash, IconLayoutDashboard, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,7 +13,7 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel
 import { Toaster } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { count, journal, memoTitle, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
+import { count, journal, memoTitle, progress, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
 import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
 import { countTags, dropTag, looseTags, splitTags, tagsOf, writtenTags } from "@/lib/tags";
@@ -21,9 +21,10 @@ import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { MemoPage, MemoRows } from "./memos";
 import { NoteRow } from "./note-row";
+import { Overview } from "./overview";
 import { LookEditor, ProjectMark, toneOf } from "./project-look";
 import { SectionSelect, SectionTitle, sectionsOf } from "./sections";
-import { SettingsPage } from "./settings";
+import { SettingsPage, type ServerLink } from "./settings";
 import { TagPicker } from "./tag-picker";
 import { hueOf, TagButtons, Tagged } from "./tags";
 import { useLift } from "./use-lift";
@@ -56,7 +57,7 @@ function useWide() {
   );
 }
 
-export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }) {
+export function Workspace({ me: signedIn, initial, server }: { me: User; initial: Data; server?: ServerLink }) {
   const wide = useWide();
   const [projects, setProjects] = useState(initial.projects);
   const [entries, setEntries] = useState(initial.entries);
@@ -64,10 +65,12 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   const [view, setView] = useState<string>();
   const [openId, setOpenId] = useState<string>();
   const [query, setQuery] = useState("");
+  const [idea, setIdea] = useState("");
   const [me, setMe] = useState(signedIn);
   const search = useRef<HTMLInputElement>(null);
 
-  const shown = view ?? (wide ? "now" : undefined);
+  // On a phone the sections are a page of their own, "menu". Beside a wide page they are always in sight.
+  const shown = view === "menu" ? (wide ? "home" : undefined) : (view ?? "home");
   const project = projects.find((p) => p.id === shown);
   const memo = shown?.startsWith("memo:") ? memos.find((m) => "memo:" + m.id === shown) : undefined;
   // An empty note is not saved and not listed.
@@ -77,6 +80,8 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   useEffect(() => { phonePage.current?.scrollTo(0, 0); }, [shown]);
 
   useEffect(() => {
+    // After a reload the overview is open again, whatever this step of the history showed before.
+    if (history.state?.view) history.replaceState({ ...history.state, view: undefined }, "");
     const back = (e: PopStateEvent) => {
       setOpenId(undefined);
       setView(e.state?.view);
@@ -95,32 +100,35 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
       removeEventListener("keydown", key);
     };
   }, []);
-  // Changes made on another device appear when the app comes back to the front.
-  const busy = useRef(false);
-  useEffect(() => { busy.current = !!openId; }, [openId]);
+  // Changes made on other devices appear by themselves. This is safe while something is being edited:
+  // the answer is used only if every local change has already been saved.
   useEffect(() => {
-    const seen = async () => {
-      if (document.visibilityState === "hidden") return flushOnHide();
-      const editing = () => busy.current || document.activeElement?.matches("input, textarea, [contenteditable=true]");
-      if (editing()) return;
-      const data = await refresh();
-      if (!data || editing()) return;
+    const look = async () => {
+      if (document.visibilityState === "hidden") return;
+      const data = await refresh(true);
+      if (!data) return;
       setProjects(data.projects);
-      setEntries(data.entries);
+      setEntries((all) => [...all.filter((e) => isBlank(e) && !data.entries.some((d) => d.id === e.id)), ...data.entries]);
       setMemos((all) => withBlank(all, data.memos));
     };
-    document.addEventListener("visibilitychange", seen);
+    const turn = () => (document.visibilityState === "hidden" ? flushOnHide() : look());
+    document.addEventListener("visibilitychange", turn);
+    addEventListener("focus", look);
+    addEventListener("online", look);
     // Also right after opening: the last edit of the previous page may have been saved a moment after this one was read.
-    const first = setTimeout(seen, 400);
+    const first = setTimeout(look, 400), timer = setInterval(look, 5000);
     return () => {
       clearTimeout(first);
-      document.removeEventListener("visibilitychange", seen);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", turn);
+      removeEventListener("focus", look);
+      removeEventListener("online", look);
     };
   }, []);
 
   // An untitled record is dropped as soon as attention moves elsewhere.
   function open(id?: string) {
-    const blank = entries.filter((e) => e.id !== id && !e.title.trim() && !e.notes.length && !e.text && !e.tags.length);
+    const blank = entries.filter((e) => e.id !== id && isBlank(e));
     if (blank.length) {
       setEntries((all) => all.filter((e) => !blank.some((b) => b.id === e.id)));
       save(...blank.map((e) => ({ op: "remove", kind: "entry", id: e.id, removed: true }) as const));
@@ -144,6 +152,17 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     const id = crypto.randomUUID();
     setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", tags: [], rank: topRank(all), made: new Date().toISOString(), done: null, notes: [] }, ...all]);
     setOpenId(id);
+  }
+  function saveIdea(projectId: string, title: string) {
+    const value = { id: crypto.randomUUID(), projectId, status: "idea" as const, section: "", title, text: "", tags: [], rank: topRank(entries) };
+    setEntries((all) => [{ ...value, made: new Date().toISOString(), done: null, notes: [] }, ...all]);
+    save({ op: "entry", value });
+    setIdea("");
+    toast(`Идея записана: ${projects.find((p) => p.id === projectId)?.name || "Новый проект"}`, { action: { label: "Открыть", onClick: () => go(projectId, value.id) } });
+  }
+  function finish(entry: Entry) {
+    rowProps.onChange({ ...entry, status: "done" });
+    toast("Готово: " + entry.title, { action: { label: "Вернуть", onClick: () => rowProps.onChange(entry) } });
   }
   function addMemo() {
     const id = crypto.randomUUID();
@@ -188,7 +207,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     setProjects((all) => all.filter((x) => x.id !== p.id));
     setEntries((all) => all.filter((e) => e.projectId !== p.id));
     save({ op: "remove", kind: "project", id: p.id, removed: true });
-    if (wide) setView("now");
+    if (wide) setView("home");
     else history.back();
     toast("Проект удалён", { action: { label: "Вернуть", onClick: () => {
       setProjects((all) => all.toSpliced(at, 0, p));
@@ -264,13 +283,21 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
     <div className="min-h-full" style={toneOf(project ?? projects.find((p) => p.id === memo?.projectId))} onClick={(e) => {
       const target = e.target as HTMLElement;
       // The project menu is rendered outside this element, but React still passes its clicks here.
-      if (e.currentTarget.contains(target) && !target.closest("[data-card]")) open();
+      if (shown !== "home" && e.currentTarget.contains(target) && !target.closest("[data-card]")) open();
     }}>
-      <div className="mx-auto max-w-[720px] px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))] md:px-10 md:pt-14">
-        {!wide && (
-          <Button variant="outline" size="icon" aria-label="Назад" onClick={() => history.back()} className="relative z-10 mb-5 size-11 rounded-full bg-card shadow-md dark:border-border dark:bg-card"><IconChevronLeft className="-ml-0.5 size-6" /></Button>
+      <div className={cn("mx-auto px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))] md:px-10 md:pt-14", shown === "home" ? "max-w-[980px]" : "max-w-[720px]")}>
+        {(!wide || shown === "home") && (
+          <Button variant="outline" size="icon" aria-label={shown === "home" ? "К разделам" : "Назад"} onClick={() => (shown === "home" ? go("menu") : history.back())} className="min-[820px]:hidden relative z-10 mb-5 size-11 rounded-full bg-card shadow-md dark:border-border dark:bg-card"><IconChevronLeft className="-ml-0.5 size-6" /></Button>
         )}
-        {project ? (
+        {shown === "home" ? (projects.length ? (
+          <Overview projects={projects} entries={entries} memos={written} idea={idea} onIdea={setIdea} onSave={saveIdea} onOpen={go} onMemo={(id) => go("memo:" + id)} onNotes={() => go("notes")} onDone={finish} />
+        ) : (
+          <>
+            <h2 className="text-[30px] font-bold leading-tight tracking-tight">Обзор</h2>
+            <Nothing icon={IconBulb} title="Начните с проекта">Дайте ему имя, а идеи и фичи живут внутри.</Nothing>
+            <div className="flex justify-center"><Button onClick={addProject} className="h-11 px-4 text-[15px] font-semibold">Создать проект</Button></div>
+          </>
+        )) : project ? (
           <ProjectPage key={project.id} project={project} entries={entries.filter((e) => e.projectId === project.id)} onProject={putProject} onRemove={removeProject} rows={rowProps} memos={written.filter((m) => m.projectId === project.id)} onMemo={(id) => go("memo:" + id)} onAddMemo={addMemo} />
         ) : memo ? (
           <MemoPage key={memo.id} memo={memo} projects={projects} wide={wide} onBack={() => leaveMemo(memo)} onChange={putMemo} onDelete={() => removeMemo(memo)} onTag={rowProps.onTag} allTags={allTags} />
@@ -283,7 +310,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
             {!written.length && <Nothing icon={IconNote} title="Заметок пока нет">Нажмите на плюс внизу и запишите первую.</Nothing>}
           </>
         ) : shown === "settings" ? (
-          <SettingsPage me={me} onMe={setMe} onData={show} />
+          <SettingsPage me={me} onMe={setMe} onData={show} server={server} />
         ) : isList(shown) ? (
           <ListPage key={shown} id={shown} entries={entries} rows={rowProps} />
         ) : null}
@@ -319,6 +346,10 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
               <>
                 <SidebarGroup>
                   <SidebarMenu className="gap-0.5">
+                    <SideRow active={wide && shown === "home"} onClick={() => go("home")}>
+                      <IconLayoutDashboard className="size-[22px]! text-tone" />
+                      <span className="flex-1 font-semibold">Обзор</span>
+                    </SideRow>
                     {(Object.keys(lists) as ListId[]).map((id) => {
                       const { icon: Icon, ...l } = lists[id];
                       const n = entries.filter((e) => e.status === l.status).length;
@@ -342,7 +373,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
                   <SidebarMenu className="gap-0.5">
                     {projects.map((p) => (
                       <SideRow key={p.id} active={wide && (shown === p.id || memo?.projectId === p.id)} onClick={() => go(p.id)}>
-                        <ProjectMark project={p} part={progress(entries, p.id)} size={28} />
+                        <ProjectMark project={p} part={part(entries, p.id)} size={28} />
                         <span className="flex-1 truncate">{p.name || "Новый проект"}</span>
                       </SideRow>
                     ))}
@@ -372,7 +403,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
         </Sidebar>
 
         {wide ? (
-          <main key={shown} className="relative min-w-0 flex-1 overflow-y-auto">{page}</main>
+          <main key={shown} className="relative min-w-0 flex-1 overflow-y-auto max-[819px]:fixed max-[819px]:inset-0 max-[819px]:z-20 max-[819px]:bg-background">{page}</main>
         ) : (
           <AnimatePresence initial={false}>
             {page && (
@@ -381,7 +412,7 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
           </AnimatePresence>
         )}
 
-        {shown && shown !== "done" && shown !== "settings" && !memo && !tag && !openHere && (
+        {shown && shown !== "home" && shown !== "done" && shown !== "settings" && !memo && !tag && !openHere && (
           <motion.div style={toneOf(project)} initial={{ scale: 0 }} animate={{ scale: 1 }} className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-30 group-has-[[data-styling]]/app:hidden md:right-8">
             <Button size="icon" onClick={() => (project || isList(shown) ? add() : addMemo())} aria-label={project || isList(shown) ? "Новая запись" : "Новая заметка"} className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
           </motion.div>
@@ -392,12 +423,13 @@ export function Workspace({ me: signedIn, initial }: { me: User; initial: Data }
   );
 }
 
+const isBlank = (e: Entry) => !e.title.trim() && !e.notes.length && !e.text && !e.tags.length;
 /** Fresh notes from the server, plus the one just started here: it is unknown there until something is written. */
 const withBlank = (local: Memo[], fresh: Memo[]) => [...local.filter((m) => !m.text.trim() && !fresh.some((f) => f.id === m.id)), ...fresh];
 
-function progress(entries: Entry[], id: string) {
-  const own = entries.filter((e) => e.projectId === id && e.status !== "idea" && e.status !== "someday");
-  return own.length ? own.filter((e) => e.status === "done").length / own.length : 0;
+function part(entries: Entry[], id: string) {
+  const { done, all } = progress(entries.filter((e) => e.projectId === id));
+  return all ? done / all : 0;
 }
 
 function SideRow({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -475,7 +507,7 @@ function ProjectPage({ project: p, entries, memos, onProject, onRemove, onMemo, 
   return (
     <>
       <div className="flex items-center gap-3.5">
-        <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-label="Изменить значок и цвет" className="size-[46px] rounded-full active:scale-90"><ProjectMark project={p} part={progress(entries, p.id)} size={46} /></Button>
+        <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-label="Изменить значок и цвет" className="size-[46px] rounded-full active:scale-90"><ProjectMark project={p} part={part(entries, p.id)} size={46} /></Button>
         <Textarea rows={1} autoFocus={!p.name} aria-label="Название проекта" placeholder="Новый проект" maxLength={60} value={p.name} onChange={(e) => onProject({ ...p, name: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} className={cn(plain, "min-w-0 flex-1 text-[28px] font-bold leading-[1.15] tracking-tight md:text-[30px]")} />
         <span className="flex items-center">
         <Button variant="ghost" size="icon" onClick={onAddMemo} aria-label="Новая заметка" title="Новая заметка" className="size-11 rounded-full text-muted-foreground"><IconFilePlus className="size-[22px]" /></Button>

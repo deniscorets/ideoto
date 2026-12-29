@@ -6,6 +6,9 @@ export type Note = { id: string; text: string; at: string };
 export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; /** Put on with the button. Others are written in the text, see `tagsOf`. */ tags: string[]; rank: number; made: string; /** When it was finished, if that is known. */ done: string | null; notes: Note[] };
 export type Project = { id: string; name: string; about: string; icon: string; color: string };
 export type User = { id: string; name: string; username: string; image?: string; admin: boolean };
+/** What the app needs from an account of the sign-in library. */
+export const toUser = ({ id, name, username, image, role }: { id: string; name: string; username?: string | null; image?: string | null; role?: string | null }): User => ({ id, name, username: username ?? "", image: image ?? undefined, admin: role === "admin" });
+
 /** A note of its own, unlike `Note`, which is a comment on an entry. */
 export type Memo = { id: string; projectId: string | null; format: "text" | "markdown"; text: string; tags: string[]; updated: string };
 export type Workspace = { projects: Project[]; entries: Entry[]; memos: Memo[] };
@@ -27,6 +30,17 @@ export function memoTitle({ text, format }: Pick<Memo, "text" | "format">) {
 export function count(n: number, one: string, few: string, many: string) {
   const a = n % 10, b = n % 100;
   return `${n} ${a === 1 && b !== 11 ? one : a > 1 && a < 5 && (b < 12 || b > 14) ? few : many}`;
+}
+
+/** How much of what was decided on is finished. Ideas and what is put aside do not count. */
+export function progress(entries: Entry[]) {
+  const own = entries.filter((e) => e.status !== "idea" && e.status !== "someday");
+  return { done: own.filter((e) => e.status === "done").length, all: own.length };
+}
+
+export function doneThisWeek(entries: Entry[]) {
+  const from = new Date(Date.now() - 7 * 864e5).toISOString();
+  return entries.filter((e) => e.done && e.done > from).length;
 }
 
 /** Finished records by the time they were finished: today, yesterday, then by month. Expects the latest first. */

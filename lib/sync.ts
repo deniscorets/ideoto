@@ -56,19 +56,27 @@ export function flush(): Promise<void> {
   return more ? sending.then(() => (queue.size && !failed ? flush() : undefined)) : sending;
 }
 
+/** True while some changes have not reached the server. */
+export const unsaved = () => queue.size > 0;
+
 /** Sends what is left when the page is being hidden or closed. */
 export function flushOnHide() {
   if (queue.size) post(pending().map(([, op]) => op), true).catch(() => {});
 }
 
-/** Fresh data from the server, or nothing if local changes are still on their way. */
-export async function refresh(): Promise<Workspace | undefined> {
+let seen: string | null = null;
+/**
+ * Fresh data from the server, or nothing if local changes are still on their way.
+ * With `news` also nothing if the server has the same as last time.
+ */
+export async function refresh(news = false): Promise<Workspace | undefined> {
   if (queue.size || sending) return;
   const before = version;
-  const r = await fetch("/api/data").catch(() => undefined);
+  const r = await fetch("/api/data", { cache: "no-store", headers: news && seen ? { "if-none-match": seen } : {} }).catch(() => undefined);
   if (r?.status === 401) location.replace("/login");
-  if (r?.ok) {
-    const data = await r.json();
-    if (before === version) return data;
-  }
+  if (r?.status !== 200) return;
+  const data = await r.json();
+  if (before !== version) return;
+  seen = r.headers.get("etag");
+  return data;
 }
