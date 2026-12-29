@@ -63,7 +63,7 @@ jobs:
           else
             # In a package the sandbox is set up by the installer.
             sudo chown root build/test/dist/linux-unpacked/chrome-sandbox && sudo chmod 4755 build/test/dist/linux-unpacked/chrome-sandbox
-            xvfb-run -a node test/app.mjs build/test/dist/linux-unpacked/ideoto build/shots
+            xvfb-run -a -s "-screen 0 1366x900x24" node test/app.mjs build/test/dist/linux-unpacked/ideoto build/shots
           fi
         working-directory: desktop
       - name: Windows installer and update
@@ -72,20 +72,20 @@ jobs:
         working-directory: desktop
       - name: AppImage and update
         if: runner.os == 'Linux' && !cancelled() && steps.pack.outcome == 'success'
-        run: xvfb-run -a node test/update.mjs appimage build/old/dist build/dist
+        run: xvfb-run -a -s "-screen 0 1366x900x24" node test/update.mjs appimage build/old/dist build/dist
         working-directory: desktop
       - name: deb and update
         if: runner.os == 'Linux' && !cancelled() && steps.pack.outcome == 'success'
         run: |
           # There is nobody to type the password into the system dialog.
           mkdir -p "$RUNNER_TEMP/bin" && printf '#!/bin/sh\n[ "$1" = --disable-internal-agent ] && shift\nexec sudo "$@"\n' > "$RUNNER_TEMP/bin/pkexec" && chmod +x "$RUNNER_TEMP/bin/pkexec"
-          PATH="$RUNNER_TEMP/bin:$PATH" xvfb-run -a node test/update.mjs deb build/old/dist build/dist
+          PATH="$RUNNER_TEMP/bin:$PATH" xvfb-run -a -s "-screen 0 1366x900x24" node test/update.mjs deb build/old/dist build/dist
         working-directory: desktop
       - name: rpm and update, on Fedora
         if: runner.os == 'Linux' && !cancelled() && steps.pack.outcome == 'success'
         run: |
           docker run --rm --network host --shm-size 1g -e CI -e DATABASE_URL -e APP_ARGS=--no-sandbox -v "$PWD:$PWD" -w "$PWD/desktop" -v "$(dirname "$(dirname "$(which node)")"):/node:ro" fedora:latest bash -c '
-            dnf install -yq xorg-x11-server-Xvfb xorg-x11-xauth procps-ng libatomic >/dev/null && PATH="/node/bin:$PATH" xvfb-run -a node test/update.mjs rpm build/old/dist build/dist'
+            dnf install -yq xorg-x11-server-Xvfb xorg-x11-xauth procps-ng libatomic >/dev/null && PATH="/node/bin:$PATH" xvfb-run -a -s "-screen 0 1366x900x24" node test/update.mjs rpm build/old/dist build/dist'
       - uses: actions/upload-artifact@v7
         if: "!cancelled()"
         with:
