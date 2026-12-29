@@ -20,6 +20,7 @@ export async function server(port) {
   const env = { ...process.env, DATABASE_URL: new URL("/" + name, url).href, APP_URL: base, WEB: "off", BETTER_AUTH_SECRET: "only-for-the-tests-0123456789abcdef", SETUP_CODE: "" };
   execFileSync(process.execPath, [join(root, "scripts/migrate.mjs")], { cwd: root, env, stdio: "pipe" });
   let running;
+  process.once("exit", () => running?.kill());
   const self = {
     base,
     async start() {

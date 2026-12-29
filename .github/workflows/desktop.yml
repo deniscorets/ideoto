@@ -41,10 +41,11 @@ jobs:
           else
             sudo systemctl start postgresql
             sudo -u postgres psql -qc "alter user postgres password 'ci'"
-            sudo apt-get update -qq && sudo apt-get install -yqq rpm xvfb >/dev/null
+            sudo apt-get update -qq && sudo apt-get install -yqq rpm zstd xvfb >/dev/null
           fi
       - run: npm run build
       - name: The release, the same with an older number, and one with access for the tests
+        id: pack
         run: |
           # The first one also downloads the tools for the others.
           INSPECT=1 OUT="$PWD/build/test" node build.mjs --dir
@@ -52,7 +53,7 @@ jobs:
           VERSION=0.0.1 UPDATES=http://localhost:4328 OUT="$PWD/build/old" node build.mjs > old.log 2>&1 & old=$!
           wait $release || failed=1
           wait $old || failed=1
-          cat release.log old.log
+          cat release.log old.log; ls -l build/dist
           [ -z "$failed" ]
         working-directory: desktop
       - name: The app
@@ -65,22 +66,22 @@ jobs:
           fi
         working-directory: desktop
       - name: Windows installer and update
-        if: runner.os == 'Windows' && !cancelled()
+        if: runner.os == 'Windows' && !cancelled() && steps.pack.outcome == 'success'
         run: node test/update.mjs nsis build/old/dist build/dist
         working-directory: desktop
       - name: AppImage and update
-        if: runner.os == 'Linux' && !cancelled()
+        if: runner.os == 'Linux' && !cancelled() && steps.pack.outcome == 'success'
         run: xvfb-run -a node test/update.mjs appimage build/old/dist build/dist
         working-directory: desktop
       - name: deb and update
-        if: runner.os == 'Linux' && !cancelled()
+        if: runner.os == 'Linux' && !cancelled() && steps.pack.outcome == 'success'
         run: |
           # There is nobody to type the password into the system dialog.
           mkdir -p "$RUNNER_TEMP/bin" && printf '#!/bin/sh\n[ "$1" = --disable-internal-agent ] && shift\nexec sudo "$@"\n' > "$RUNNER_TEMP/bin/pkexec" && chmod +x "$RUNNER_TEMP/bin/pkexec"
           PATH="$RUNNER_TEMP/bin:$PATH" xvfb-run -a node test/update.mjs deb build/old/dist build/dist
         working-directory: desktop
       - name: rpm and update, on Fedora
-        if: runner.os == 'Linux' && !cancelled()
+        if: runner.os == 'Linux' && !cancelled() && steps.pack.outcome == 'success'
         run: |
           docker run --rm --network host --shm-size 1g -e CI -e DATABASE_URL -e ARGS=--no-sandbox -v "$PWD:$PWD" -w "$PWD/desktop" -v "$(dirname "$(dirname "$(which node)")"):/node:ro" fedora:latest bash -c '
             dnf install -yq xorg-x11-server-Xvfb xorg-x11-xauth procps-ng libatomic >/dev/null && PATH="/node/bin:$PATH" xvfb-run -a node test/update.mjs rpm build/old/dist build/dist'

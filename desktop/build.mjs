@@ -44,7 +44,7 @@ const files = await build({
     toolsets: { appimage: "1.0.3" },
     appImage: { artifactName: "Ideoto.${ext}" },
     deb: { artifactName: "ideoto.${ext}", compression: "zst" },
-    rpm: { artifactName: "ideoto.${ext}", compression: "zstd" },
+    rpm: { artifactName: "ideoto.${ext}", fpm: ["--rpm-compression", "zstd"] },
     mac: { target: "dir", identity: "-", hardenedRuntime: false },
   },
 });
