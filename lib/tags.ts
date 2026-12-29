@@ -62,10 +62,14 @@ export function dropTag(text: string, tag: string) {
   return out === text ? text : out.trimEnd();
 }
 
-const hues = [22, 50, 85, 130, 160, 195, 235, 265, 300, 345];
-/** The colour of a tag comes from its name, so it is the same everywhere. Used with the `tag-ink` and `tag-chip` classes. */
-export function tagHue(tag: string) {
-  let n = 2166136261;
-  for (const c of tag.toLowerCase()) n = Math.imul(n ^ c.codePointAt(0)!, 16777619);
-  return hues[((n ^ (n >>> 15)) >>> 0) % hues.length];
+/** Their looks are in globals.css, under `data-tone`. */
+export const tagTones = 12;
+/** Every tag keeps the colour it has, the others get those that are used least. */
+export function giveTones(known: Record<string, number>, tags: string[]) {
+  const used = Array<number>(tagTones).fill(0), tones: Record<string, number> = {};
+  for (const t of tags) if (Object.hasOwn(known, t)) used[(tones[t] = known[t])]++;
+  for (const t of tags) if (!Object.hasOwn(tones, t)) used[(tones[t] = used.indexOf(Math.min(...used)))]++;
+  return tones;
 }
+/** The colour of a tag, also of one that is still being typed. */
+export const toneOfTag = (tones: Record<string, number>, tag: string) => (Object.hasOwn(tones, tag) ? tones[tag] : giveTones(tones, [...Object.keys(tones), tag])[tag]);

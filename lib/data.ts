@@ -1,9 +1,9 @@
-export type Status = "idea" | "planned" | "doing" | "done" | "someday";
-export const statusNames: Record<Status, string> = { idea: "Идея", planned: "В планах", doing: "В работе", done: "Готово", someday: "Когда-нибудь" };
+export type Status = "idea" | "planned" | "doing" | "fix" | "done" | "someday";
+export const statusNames: Record<Status, string> = { idea: "Идея", planned: "В планах", doing: "В работе", fix: "Правки", done: "Готово", someday: "Когда-нибудь" };
 export const statuses = Object.keys(statusNames) as Status[];
 
 export type Note = { id: string; text: string; at: string };
-export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; /** Put on with the button. Others are written in the text, see `tagsOf`. */ tags: string[]; rank: number; made: string; /** When it was finished, if that is known. */ done: string | null; notes: Note[] };
+export type Entry = { id: string; projectId: string; status: Status; section: string; title: string; text: string; /** Put on with the button. Others are written in the text, see `tagsOf`. */ tags: string[]; rank: number; made: string; /** When it was finished, if that is known. */ done: string | null; notes: Note[]; /** Ids of files. */ images: string[] };
 export type Project = { id: string; name: string; about: string; icon: string; color: string };
 export type User = { id: string; name: string; username: string; image?: string; admin: boolean };
 /** What the app needs from an account of the sign-in library. */
@@ -11,7 +11,7 @@ export const toUser = ({ id, name, username, image, role }: { id: string; name: 
 
 /** A note of its own, unlike `Note`, which is a comment on an entry. */
 export type Memo = { id: string; projectId: string | null; format: "text" | "markdown"; text: string; tags: string[]; updated: string };
-export type Workspace = { projects: Project[]; entries: Entry[]; memos: Memo[] };
+export type Workspace = { projects: Project[]; entries: Entry[]; memos: Memo[]; /** Colours of tags. Servers before 0.2.3 do not send them, and know neither pictures of records nor the status "fix". */ tones?: Record<string, number> };
 
 /** What the server tells about itself. Sizes are in bytes, times in seconds and milliseconds. */
 export type ServerInfo = {
@@ -24,9 +24,10 @@ export type ServerInfo = {
 /** One change sent to the server. */
 export type Op =
   | { op: "project"; value: Project }
-  | { op: "entry"; value: Omit<Entry, "notes" | "made" | "done"> }
+  | { op: "entry"; value: Omit<Entry, "notes" | "made" | "done" | "images"> }
   | { op: "memo"; value: Omit<Memo, "updated"> }
   | { op: "note"; entryId: string; id: string; text: string }
+  | { op: "image"; entryId: string; id: string; removed: boolean }
   | { op: "remove"; kind: "project" | "entry" | "note" | "memo"; id: string; removed: boolean };
 
 /** The first line with text is the title, the next one is shown under it. */

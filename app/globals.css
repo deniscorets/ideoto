@@ -331,20 +331,34 @@ html {
   overflow-wrap: normal;
 }
 
-/* Tags: --hue is set on the element, the lightness is the same for all so that they look like one family. */
+/* Tags: twelve colours that are told apart at a glance. The number is given out on the server, see `giveTones`. */
+[data-tone="0"] { --tag: light-dark(#0b4fb3, #b9d5ff); --tag-fill: light-dark(#cfe3ff, #1b3f7a); }
+[data-tone="1"] { --tag: light-dark(#00595e, #a3ecef); --tag-fill: light-dark(#bdeef0, #0c4f53); }
+[data-tone="2"] { --tag: light-dark(#8f3600, #ffcda6); --tag-fill: light-dark(#ffd9bd, #6b3310); }
+[data-tone="3"] { --tag: light-dark(#6a1fb5, #e0c8ff); --tag-fill: light-dark(#e9d5ff, #4b2a78); }
+[data-tone="4"] { --tag: light-dark(#6b4700, #ffe08a); --tag-fill: light-dark(#ffe28a, #5c4708); }
+[data-tone="5"] { --tag: light-dark(#0b5c2c, #a9eebf); --tag-fill: light-dark(#c5f0d1, #17502c); }
+[data-tone="6"] { --tag: light-dark(#9c1550, #ffbdd7); --tag-fill: light-dark(#ffcfe1, #6e2145); }
+[data-tone="7"] { --tag: light-dark(#9e1a13, #ffbdb7); --tag-fill: light-dark(#ffcdc8, #6f2622); }
+[data-tone="8"] { --tag: light-dark(#435a00, #d4ef8c); --tag-fill: light-dark(#d9f099, #3e5010); }
+[data-tone="9"] { --tag: light-dark(#3d35b8, #cfccff); --tag-fill: light-dark(#d9d6ff, #39358a); }
+[data-tone="10"] { --tag: light-dark(#694322, #e9cfb2); --tag-fill: light-dark(#e8d8c6, #523a24); }
+[data-tone="11"] { --tag: light-dark(#3a4757, #d0dae8); --tag-fill: light-dark(#d6dee9, #3b4656); }
 .tag-ink {
-  color: light-dark(oklch(0.48 0.13 var(--hue)), oklch(0.82 0.1 var(--hue)));
+  color: var(--tag);
+  font-weight: 500;
 }
 .tag-chip {
-  color: light-dark(oklch(0.42 0.12 var(--hue)), oklch(0.88 0.07 var(--hue)));
-  background: light-dark(oklch(0.945 0.04 var(--hue)), oklch(0.35 0.055 var(--hue)));
+  color: var(--tag);
+  background: var(--tag-fill);
+  font-weight: 500;
 }
 @media (hover: hover) {
   .tag-chip:hover {
-    background: light-dark(oklch(0.91 0.06 var(--hue)), oklch(0.4 0.065 var(--hue)));
+    background: color-mix(in oklab, var(--tag-fill), var(--tag) 14%);
   }
 }
 .tag-chip[aria-current] {
-  color: light-dark(#fff, oklch(0.2 0.03 var(--hue)));
-  background: light-dark(oklch(0.5 0.13 var(--hue)), oklch(0.82 0.1 var(--hue)));
+  color: light-dark(#fff, #1d1f23);
+  background: var(--tag);
 }

@@ -110,10 +110,28 @@ import WebKit
 
         step = "copying"
         ok("menu: planned", menu("В работе")); try await until("document.querySelector('[aria-label=\"Выбрать несколько\"]')")
-        let board = NSPasteboard.general, before = board.string(forType: .string)
+        let board = NSPasteboard.general
+        // Whatever the person had copied, pictures and files too, is put back.
+        let before = (board.pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        }
         try await click("Выбрать несколько"); try await click("Все"); try await click("Копировать"); try await until("document.body.innerText.includes('Скопировано')")
         ok("chosen records are copied as a list", board.string(forType: .string)?.contains("- Сеть") == true)
-        if let before { board.clearContents(); board.setString(before, forType: .string) }
+        board.clearContents(); board.writeObjects(before)
+
+        step = "picture in a record"
+        ok("picture pasted into a record", try await js("""
+          const rest = (n) => new Promise((k) => setTimeout(k, n));
+          document.querySelector('main li[data-pick] button[aria-keyshortcuts]').click(); await rest(700);
+          const c = document.createElement('canvas'); c.width = 640; c.height = 400; c.getContext('2d').fillRect(0, 0, 640, 400);
+          const t = new DataTransfer(); t.items.add(new File([await new Promise((k) => c.toBlob(k, 'image/png'))], 'a.png', { type: 'image/png' }));
+          document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true }));
+          for (let i = 0; i < 50; i++) { await rest(100); const i = document.querySelector('[aria-label="Открыть изображение 1"] img'); if (i?.naturalWidth) return i.naturalWidth === 640; }
+          return 'no picture';
+        """) as? Bool == true)
+        try await js("dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
 
         step = "files"
         ok("picture goes up and comes back", try await js("""

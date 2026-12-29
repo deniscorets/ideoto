@@ -12,7 +12,7 @@ const keyOf = (o: Op) => (o.op === "project" || o.op === "entry" || o.op === "me
 // A record must exist before anything that refers to it.
 // The server takes a limited number of changes at once.
 const most = 400;
-const rank = { project: 0, entry: 1, memo: 1, note: 2, remove: 3 };
+const rank = { project: 0, entry: 1, memo: 1, note: 2, image: 2, remove: 3 };
 
 export function save(...ops: Op[]) {
   version++;

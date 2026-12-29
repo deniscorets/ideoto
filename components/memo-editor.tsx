@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useContext, useEffect, useEffectEvent, useRef } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
+import { Compartment, EditorState, Facet, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, keymap, MatchDecorator, placeholder, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { toast } from "sonner";
 import { highlighter } from "@/lib/highlight";
 import { maxMemo } from "@/lib/rules";
-import { isTag, tagHue, tagPattern } from "@/lib/tags";
+import { isTag, tagPattern, toneOfTag } from "@/lib/tags";
+import { TagTones } from "./tags";
 
 const titleLine = Decoration.line({ class: "cm-title" }), codeLine = Decoration.line({ class: "cm-code" });
 function lineLooks(view: EditorView) {
@@ -35,9 +36,10 @@ const looks = ViewPlugin.fromClass(class {
   }
 }, { decorations: (v) => v.decorations });
 
+const tagTones = Facet.define<React.RefObject<Record<string, number>>>();
 const tagFinder = new MatchDecorator({ regexp: tagPattern(), decoration: (m, view, at) => {
   for (let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(view.state).resolve(at, 1); node; node = node.parent) if (/Code|URL/.test(node.name)) return null;
-  return isTag(m[1]) ? Decoration.mark({ class: "tag-ink", attributes: { style: `--hue: ${tagHue(m[1])}` } }) : null;
+  return isTag(m[1]) ? Decoration.mark({ class: "tag-ink", attributes: { "data-tone": String(toneOfTag(view.state.facet(tagTones)[0].current, m[1].toLowerCase())) } }) : null;
 } });
 const tagLooks = ViewPlugin.fromClass(class {
   decorations: DecorationSet;
@@ -54,6 +56,8 @@ const languageOf = (on: boolean) => (on ? markdown({ base: markdownLanguage, cod
 export default function MemoEditor({ value, isMarkdown, autoFocus, onChange }: { value: string; isMarkdown: boolean; autoFocus: boolean; onChange: (text: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
+  const tones = useContext(TagTones), latest = useRef(tones);
+  useEffect(() => { latest.current = tones; }, [tones]);
   const changed = useEffectEvent(onChange);
   const start = useEffectEvent(() => {
     const v = new EditorView({
@@ -62,7 +66,7 @@ export default function MemoEditor({ value, isMarkdown, autoFocus, onChange }: {
         doc: value,
         extensions: [
           history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping, placeholder("Новая заметка"),
-          language.of(languageOf(isMarkdown)), syntaxHighlighting(highlighter), looks, tagLooks,
+          language.of(languageOf(isMarkdown)), syntaxHighlighting(highlighter), looks, tagTones.of(latest), tagLooks,
           EditorView.contentAttributes.of({ "aria-label": "Текст заметки", spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
           EditorState.changeFilter.of((tr) => {
             if (tr.newDoc.length <= maxMemo || tr.newDoc.length <= tr.startState.doc.length) return true;

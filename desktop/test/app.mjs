@@ -101,6 +101,18 @@ try {
   await see("Скопировано");
   ok("chosen records are copied as a list", (await app.evaluate(({ clipboard }) => clipboard.readText())).split(/\r?\n/).includes("- Сеть"));
 
+  // A picture in a record
+  await page.locator("main li[data-pick] button[aria-keyshortcuts]").first().click();
+  await page.evaluate(async () => {
+    const c = document.createElement("canvas"); c.width = 640; c.height = 400; c.getContext("2d").fillRect(0, 0, 640, 400);
+    const t = new DataTransfer(); t.items.add(new File([await new Promise((k) => c.toBlob(k, "image/png"))], "a.png", { type: "image/png" }));
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: t, bubbles: true, cancelable: true }));
+  });
+  const picture = page.getByRole("button", { name: "Открыть изображение 1" }).locator("img");
+  await picture.waitFor();
+  ok("picture pasted into a record", (await picture.evaluate(async (i) => { await i.decode(); return i.naturalWidth; })) === 640);
+  await page.keyboard.press("Escape");
+
   // Notes and files
   ok("menu: new note", await menu("Новая заметка"));
   await page.locator(".cm-content").click();

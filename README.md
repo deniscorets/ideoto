@@ -4,12 +4,13 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/overview-dark.png">
-  <img alt="Страница «Обзор»: строка для новой идеи, карточки проектов и недавние заметки" src="docs/overview-light.png">
+  <img alt="Страница «Обзор»: строка для новой идеи, полка с проектами, списки дел и недавние заметки" src="docs/overview-light.png">
 </picture>
 
 ## Что умеет
 
-- **Обзор.** По каждому проекту видно, что в работе, что дальше и сколько уже готово. Новая идея записывается одной строкой.
+- **Обзор.** Все проекты на одной полке, под ними то, что сейчас в работе, правки и что дальше. Новая идея записывается одной строкой.
+- **Правки.** Отдельное место для того, что уже есть, но требует изменений. Готовую запись можно вернуть сюда и доработать.
 - **Проекты.** У каждого свой цвет и значок. Записи внутри можно разложить по разделам и расставить в своём порядке.
 - **Путь записи.** Идея, в планах, в работе, готово. То, до чего руки дойдут нескоро, ждёт в «Когда-нибудь». Готовое собирается в журнал по датам.
 - **Комментарии** к записям: ход мысли остаётся рядом с делом.
@@ -17,7 +18,8 @@
 - **Теги и поиск** по всем проектам и заметкам сразу. Тег можно добавить кнопкой или написать прямо в тексте: `#тег`.
 - **Синхронизация.** Изменения с других устройств появляются сами за несколько секунд.
 - **Копирование списком.** Отметьте несколько записей или заметок кнопкой «Выбрать несколько», и их названия попадут в буфер обмена списком. На компьютере быстрее так: ⌘ или Ctrl и клик, Shift берёт всё подряд.
-- **Импорт и экспорт** всех данных одним файлом.
+- **Изображения.** Снимок экрана вставляется в запись из буфера обмена, перетаскивается мышью или выбирается кнопкой. Хранятся они в базе вашего сервера.
+- **Импорт и экспорт** всех данных, кроме изображений, одним файлом.
 - **Несколько пользователей**, у каждого свои проекты. Вход по логину и паролю, без внешних сервисов.
 - **Состояние сервера** в настройках: пинг, версия, база, место на диске и последняя резервная копия.
 
@@ -92,17 +94,17 @@ Next.js, React, Tailwind, shadcn/ui, Tabler Icons, Postgres и better-auth. Ну
 Номер состоит из трёх цифр от 0 до 9: после `0.1.9` идёт `0.2.0`, после `0.9.9` идёт `1.0.0`.
 
 ```sh
-npm version 0.2.3 --no-git-tag-version      # номер один для сервера и приложений
-git commit -am "Ideoto 0.2.3" && git tag v0.2.3 && git push origin main v0.2.3
+npm version 0.2.4 --no-git-tag-version      # номер один для сервера и приложений
+git commit -am "Ideoto 0.2.4" && git tag v0.2.4 && git push origin main v0.2.4
 mac/build.sh && mac/pack.sh                 # Ideoto.zip и Ideoto.dmg
 deploy/bundle.sh                            # ideoto-server.tar.gz
-docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.3 -t deniscorets/ideoto:latest .
+docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.4 -t deniscorets/ideoto:latest .
 
 # Windows и Linux собирает и проверяет GitHub, когда приходит тег
-gh run watch $(gh run list -w desktop -b v0.2.3 -L 1 --json databaseId -q '.[0].databaseId') --exit-status
-rm -rf desktop/build/release && gh run download $(gh run list -w desktop -b v0.2.3 -L 1 --json databaseId -q '.[0].databaseId') -p 'release-*' -D desktop/build/release
+gh run watch $(gh run list -w desktop -b v0.2.4 -L 1 --json databaseId -q '.[0].databaseId') --exit-status
+rm -rf desktop/build/release && gh run download $(gh run list -w desktop -b v0.2.4 -L 1 --json databaseId -q '.[0].databaseId') -p 'release-*' -D desktop/build/release
 
-gh release create v0.2.3 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz desktop/build/release/*/* --title "Ideoto 0.2.3" --notes "Что нового"
+gh release create v0.2.4 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz desktop/build/release/*/* --title "Ideoto 0.2.4" --notes "Что нового"
 ```
 
 Приложения находят новую версию по последнему релизу, в нём должны быть `Ideoto.zip` для Mac, `latest.yml` для Windows и `latest-linux.yml` для Linux. Поэтому все файлы выкладываются сразу. Установка сервера: `deploy/README.md`.

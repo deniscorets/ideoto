@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig, motion, Reorder, useDragControls } from "motion/react";
-import { IconArchive, IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconNote, IconFilePlus, IconHash, IconLayoutDashboard, IconPalette, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
+import { IconArchive, IconArrowUp, IconBulb, IconChevronDown, IconChevronLeft, IconCircleCheck, IconListCheck, IconMessageCircle, IconNote, IconFilePlus, IconHash, IconLayoutDashboard, IconPalette, IconPhoto, IconPlus, IconSearch, IconSettings, IconStarFilled, IconTool, IconTrash, type Icon as TablerIcon } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,20 +14,22 @@ import { Toaster } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { count, journal, memoTitle, progress, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
+import { uploadPicture } from "@/lib/image";
 import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
-import { countTags, dropTag, looseTags, splitTags, tagsOf, writtenTags } from "@/lib/tags";
+import { countTags, dropTag, giveTones, looseTags, splitTags, tagsOf, writtenTags } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { MemoPage, MemoRows } from "./memos";
 import { NoteRow } from "./note-row";
 import { Overview } from "./overview";
 import { isPick, PickBar, PickButton, PickMark, usePicking, type Picking } from "./picking";
+import { PictureButton, Pictures, picturesIn, type Upload } from "./pictures";
 import { LookEditor, ProjectMark, toneOf } from "./project-look";
 import { SectionSelect, SectionTitle, sectionsOf } from "./sections";
 import { SettingsPage, type ServerLink } from "./settings";
 import { TagPicker } from "./tag-picker";
-import { hueOf, TagButtons, Tagged } from "./tags";
+import { TagButtons, Tagged, TagTones, useTagTone } from "./tags";
 import { useLift } from "./use-lift";
 import { UserAvatar } from "./user-avatar";
 
@@ -35,9 +37,10 @@ import { UserAvatar } from "./user-avatar";
 const plain = "min-h-0 resize-none rounded-none border-0 p-0 focus-visible:ring-0 dark:bg-transparent";
 const spring = { type: "spring", bounce: 0.1, duration: 0.42 } as const;
 
-type ListId = "now" | "planned" | "ideas" | "someday" | "done";
+type ListId = "now" | "fixes" | "planned" | "ideas" | "someday" | "done";
 const lists: Record<ListId, { name: string; status: Status; icon: TablerIcon; color: string; empty: string; hint: string }> = {
   now: { name: "В работе", status: "doing", icon: IconStarFilled, color: "text-[#f5b400]", empty: "Сейчас ничего не в работе", hint: "Поставьте записи статус «В работе», и она появится здесь." },
+  fixes: { name: "Правки", status: "fix", icon: IconTool, color: "text-[#d6488a]", empty: "Правок нет", hint: "Сюда попадает то, что уже есть, но требует изменений. Поставьте записи статус «Правки», а когда исправите, отметьте её галочкой." },
   planned: { name: "В планах", status: "planned", icon: IconListCheck, color: "text-[#2a8fd8]", empty: "Планов пока нет", hint: "Поставьте записи статус «В планах», и она появится здесь." },
   ideas: { name: "Идеи", status: "idea", icon: IconBulb, color: "text-[#e5644e]", empty: "Идей пока нет", hint: "Нажмите на плюс внизу и запишите первую." },
   someday: { name: "Когда-нибудь", status: "someday", icon: IconArchive, color: "text-[#a9824a]", empty: "Ничего не отложено", hint: "Откладывайте сюда то, до чего руки дойдут нескоро: выберите «Когда-нибудь» среди статусов записи." },
@@ -61,8 +64,10 @@ function useWide() {
 export function Workspace({ me: signedIn, initial, server }: { me: User; initial: Data; server?: ServerLink }) {
   const wide = useWide();
   const [projects, setProjects] = useState(initial.projects);
-  const [entries, setEntries] = useState(initial.entries);
+  const [entries, setEntries] = useState(() => whole(initial.entries));
   const [memos, setMemos] = useState(initial.memos);
+  const [tones, setTones] = useState(initial.tones);
+  const [uploads, setUploads] = useState<Upload[]>([]);
   const [view, setView] = useState<string>();
   const [openId, setOpenId] = useState<string>();
   const [query, setQuery] = useState("");
@@ -107,6 +112,20 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       removeEventListener("keydown", key);
     };
   }, [stopPicking]);
+  // A picture dropped past a record must not open in place of the page.
+  useEffect(() => {
+    const stay = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    addEventListener("dragover", stay);
+    addEventListener("drop", stay);
+    return () => {
+      removeEventListener("dragover", stay);
+      removeEventListener("drop", stay);
+    };
+  }, []);
   // Changes made on other devices appear by themselves. This is safe while something is being edited:
   // the answer is used only if every local change has already been saved.
   useEffect(() => {
@@ -115,7 +134,8 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       const data = await refresh(true);
       if (!data) return;
       setProjects(data.projects);
-      setEntries((all) => [...all.filter((e) => isBlank(e) && !data.entries.some((d) => d.id === e.id)), ...data.entries]);
+      setEntries((all) => [...all.filter((e) => isBlank(e) && !data.entries.some((d) => d.id === e.id)), ...whole(data.entries)]);
+      setTones(data.tones);
       setMemos((all) => withBlank(all, data.memos));
     };
     const turn = () => (document.visibilityState === "hidden" ? flushOnHide() : look());
@@ -135,7 +155,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
 
   // An untitled record is dropped as soon as attention moves elsewhere.
   function open(id?: string) {
-    const blank = entries.filter((e) => e.id !== id && isBlank(e));
+    const blank = entries.filter((e) => e.id !== id && isBlank(e) && !uploads.some((u) => u.entryId === e.id));
     if (blank.length) {
       setEntries((all) => all.filter((e) => !blank.some((b) => b.id === e.id)));
       save(...blank.map((e) => ({ op: "remove", kind: "entry", id: e.id, removed: true }) as const));
@@ -151,19 +171,20 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
   }
   function show(data: Data) {
     setProjects(data.projects);
-    setEntries(data.entries);
+    setEntries(whole(data.entries));
+    setTones(data.tones);
     setMemos((all) => withBlank(all, data.memos));
   }
   function add(at?: { section: string; status: Status }) {
     const target = project ?? projects[0];
     if (!target) return addProject();
     const id = crypto.randomUUID();
-    setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", tags: [], rank: topRank(all), made: new Date().toISOString(), done: null, notes: [] }, ...all]);
+    setEntries((all) => [{ id, projectId: target.id, status: at?.status ?? (shown && isList(shown) ? lists[shown].status : "idea"), section: at?.section ?? "", title: "", text: "", tags: [], rank: topRank(all), made: new Date().toISOString(), done: null, notes: [], images: [] }, ...all]);
     setOpenId(id);
   }
   function saveIdea(projectId: string, title: string) {
     const value = { id: crypto.randomUUID(), projectId, status: "idea" as const, section: "", title, text: "", tags: [], rank: topRank(entries) };
-    setEntries((all) => [{ ...value, made: new Date().toISOString(), done: null, notes: [] }, ...all]);
+    setEntries((all) => [{ ...value, made: new Date().toISOString(), done: null, notes: [], images: [] }, ...all]);
     save({ op: "entry", value });
     setIdea("");
     toast(`Идея записана: ${projects.find((p) => p.id === projectId)?.name || "Новый проект"}`, { action: { label: "Открыть", onClick: () => go(projectId, value.id) } });
@@ -224,7 +245,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       save({ op: "remove", kind: "project", id: p.id, removed: false });
     } } });
   }
-  const tags = countTags([...entries, ...written]), allTags = tags.map(([t]) => t);
+  const tags = countTags([...entries, ...written]), allTags = tags.map(([t]) => t), allTones = giveTones(tones ?? {}, allTags);
   const pickProps = {
     picked,
     onPick: (id: string, range: boolean) => { open(); picking.pick(id, range); },
@@ -242,6 +263,33 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       const moved = new Map(place(entries, list, id).map((e) => [e.id, e]));
       setEntries(byRank(entries.map((e) => moved.get(e.id) ?? e)));
       save(...[...moved.values()].map(bare).map((e) => ({ op: "entry", value: e }) as const));
+    },
+    modern: !!tones, uploads,
+    onPictures: async (entry: Entry, files: File[]) => {
+      // Something just started is not on the server yet.
+      if (isBlank(entry)) save({ op: "entry", value: bare(entry) });
+      const list = files.map((file) => ({ file, id: crypto.randomUUID(), entryId: entry.id, url: URL.createObjectURL(file) }));
+      setUploads((all) => [...all, ...list]);
+      // One after another, so that they keep their order.
+      for (const u of list) {
+        try {
+          const id = await uploadPicture(u.file);
+          setEntries((all) => all.map((e) => (e.id === entry.id ? { ...e, images: [...e.images, id] } : e)));
+          save({ op: "image", entryId: entry.id, id, removed: false });
+        } catch (e) {
+          toast.error((e as Error).message);
+        }
+        setUploads((all) => all.filter((x) => x.id !== u.id));
+        URL.revokeObjectURL(u.url);
+      }
+    },
+    onPictureDelete: (entry: Entry, id: string) => {
+      const put = (images: (now: string[]) => string[], removed: boolean) => {
+        setEntries((all) => all.map((e) => (e.id === entry.id ? { ...e, images: images(e.images) } : e)));
+        save({ op: "image", entryId: entry.id, id, removed });
+      };
+      put((now) => now.filter((x) => x !== id), true);
+      toast("Изображение удалено", { action: { label: "Вернуть", onClick: () => put((now) => now.toSpliced(entry.images.indexOf(id), 0, id), false) } });
     },
     onNoteChange: (entry: Entry, note: Note) => {
       setEntries((all) => all.map((e) => (e.id === entry.id ? { ...e, notes: e.notes.map((n) => (n.id === note.id ? note : n)) } : e)));
@@ -265,7 +313,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
     onChange: ({ notes, ...value }: Entry) => {
       // The server keeps the same rule.
       const done = (before: Entry) => (value.status !== "done" ? null : before.status === "done" ? before.done : new Date().toISOString());
-      setEntries((all) => all.map((e) => (e.id === value.id ? { ...value, done: done(e), notes } : e)));
+      setEntries((all) => all.map((e) => (e.id === value.id ? { ...value, done: done(e), notes, images: e.images } : e)));
       save({ op: "entry", value });
     },
     onNote: ({ notes, ...value }: Entry, text: string) => {
@@ -308,7 +356,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
           <Button variant="outline" size="icon" aria-label={shown === "home" ? "К разделам" : "Назад"} onClick={() => (shown === "home" ? go("menu") : history.back())} className="min-[820px]:hidden relative z-10 mb-5 size-11 rounded-full bg-card shadow-md dark:border-border dark:bg-card"><IconChevronLeft className="-ml-0.5 size-6" /></Button>
         )}
         {shown === "home" ? (projects.length ? (
-          <Overview projects={projects} entries={entries} memos={written} idea={idea} onIdea={setIdea} onSave={saveIdea} onOpen={go} onMemo={(id) => go("memo:" + id)} onNotes={() => go("notes")} onDone={finish} />
+          <Overview projects={projects} entries={entries} memos={written} idea={idea} onIdea={setIdea} onSave={saveIdea} onOpen={go} onMemo={(id) => go("memo:" + id)} onDone={finish} />
         ) : (
           <>
             <h2 className="text-[30px] font-bold leading-tight tracking-tight">Обзор</h2>
@@ -337,6 +385,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
   );
 
   return (
+    <TagTones value={allTones}>
     <MotionConfig reducedMotion="user" transition={spring}>
       <SidebarProvider style={{ "--sidebar-width": "290px" } as React.CSSProperties} className="group/app h-dvh min-h-0 overflow-hidden bg-background">
         <Sidebar collapsible="none" role="navigation" aria-label="Разделы" className="w-full shrink-0 bg-background min-[820px]:w-(--sidebar-width) min-[820px]:bg-sidebar">
@@ -368,7 +417,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
                       <IconLayoutDashboard className="size-[22px]! text-tone" />
                       <span className="flex-1 font-semibold">Обзор</span>
                     </SideRow>
-                    {(Object.keys(lists) as ListId[]).map((id) => {
+                    {(Object.keys(lists) as ListId[]).filter((id) => id !== "fixes" || tones).map((id) => {
                       const { icon: Icon, ...l } = lists[id];
                       const n = entries.filter((e) => e.status === l.status).length;
                       return (
@@ -439,10 +488,13 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
         <Toaster position="bottom-center" offset={picked ? { bottom: "6rem" } : undefined} toastOptions={{ classNames: { title: "text-[15px]", actionButton: "h-9! rounded-lg! bg-transparent! px-3! text-[15px]! font-semibold! text-tone!" } }} duration={6000} mobileOffset={{ bottom: "calc(6rem + env(safe-area-inset-bottom))" }} />
       </SidebarProvider>
     </MotionConfig>
+    </TagTones>
   );
 }
 
-const isBlank = (e: Entry) => !e.title.trim() && !e.notes.length && !e.text && !e.tags.length;
+const isBlank = (e: Entry) => !e.title.trim() && !e.notes.length && !e.images.length && !e.text && !e.tags.length;
+/** A server older than the app sends records without pictures. */
+const whole = (entries: Entry[]) => entries.map((e) => (e.images ? e : { ...e, images: [] }));
 /** Fresh notes from the server, plus the one just started here: it is unknown there until something is written. */
 const withBlank = (local: Memo[], fresh: Memo[]) => [...local.filter((m) => !m.text.trim() && !fresh.some((f) => f.id === m.id)), ...fresh];
 
@@ -461,7 +513,7 @@ function SideRow({ active, onClick, children }: { active: boolean; onClick: () =
 
 const bare = ({ id, projectId, status, section, title, text, tags, rank }: Entry) => ({ id, projectId, status, section, title, text, tags, rank });
 
-type RowProps = Picking & { onPicking: () => void; openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
+type RowProps = Picking & { /** The server knows pictures and fixes. */ modern: boolean; uploads: Upload[]; onPictures: (e: Entry, files: File[]) => void; onPictureDelete: (e: Entry, id: string) => void; onPicking: () => void; openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
 
 function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: RowProps }) {
   const { icon: Icon, ...l } = lists[id];
@@ -486,12 +538,13 @@ function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: R
 
 /** Everything with one tag, from all projects. */
 function TagPage({ tag, entries, memos, onMemo, rows }: { tag: string; entries: Entry[]; memos: Memo[]; onMemo: (id: string) => void; rows: RowProps }) {
+  const tone = useTagTone();
   // The open record stays while its tag is being edited.
   const own = entries.filter((e) => e.id === rows.openId || tagsOf(e).includes(tag)), notes = memos.filter((m) => tagsOf(m).includes(tag));
   return (
     <>
-      <h2 style={hueOf(tag)} className="flex items-center gap-2 text-[30px] font-bold tracking-tight"><IconHash size={31} className="tag-ink shrink-0" /> <span className="min-w-0 flex-1 break-words">{tag}</span>{!!(own.length + notes.length) && <PickButton onClick={rows.onPicking} />}</h2>
-      {(["doing", "planned", "idea", "memos", "someday", "done"] as const).map((s) => {
+      <h2 {...tone(tag)} className="flex items-center gap-2 text-[30px] font-bold tracking-tight"><IconHash size={31} className="tag-ink shrink-0" /> <span className="min-w-0 flex-1 break-words">{tag}</span>{!!(own.length + notes.length) && <PickButton onClick={rows.onPicking} />}</h2>
+      {(["doing", "fix", "planned", "idea", "memos", "someday", "done"] as const).map((s) => {
         const list = s === "memos" ? [] : own.filter((e) => e.status === s);
         return (s === "memos" ? notes : list).length ? (
           <section key={s} className="mt-8">
@@ -542,7 +595,7 @@ function ProjectPage({ project: p, entries, memos, onProject, onRemove, onMemo, 
         )}
       </AnimatePresence>
       <Textarea aria-label="Описание проекта" rows={1} placeholder="Описание" value={p.about} onChange={(e) => onProject({ ...p, about: e.target.value })} className={cn(plain, "mt-2 text-[17px] leading-relaxed md:text-[17px]")} />
-      {(["doing", "planned", "idea", "memos", "someday", "done"] as const).map((s) => {
+      {(["doing", "fix", "planned", "idea", "memos", "someday", "done"] as const).map((s) => {
         if (s === "memos") return memos.length ? (
           <section key={s} className="mt-8">
             <h3 className={groupTitle}>Заметки</h3>
@@ -615,18 +668,36 @@ function Mark({ entry: e, onChange }: { entry: Entry; onChange: (e: Entry) => vo
   );
 }
 
-function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, picked, onPick, ref }: RowProps & {
+function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, picked, onPick, modern, uploads, onPictures, onPictureDelete, ref }: RowProps & {
   entry: Entry; open: boolean; info: string; fixed: boolean; onStep: (by: number) => void; onDrop: () => void; ref?: React.Ref<HTMLLIElement>;
 }) {
   const [text, setText] = useState("");
   const body = useRef<HTMLDivElement>(null);
   const controls = useDragControls();
   const lift = useLift(controls);
+  const [over, setOver] = useState(false);
+  const sending = uploads.filter((u) => u.entryId === e.id);
+  const paste = useEffectEvent((ev: ClipboardEvent) => {
+    const files = modern ? picturesIn(ev.clipboardData) : [];
+    if (!files.length || ev.defaultPrevented) return;
+    ev.preventDefault();
+    onPictures(e, files);
+  });
+  // Pasting works wherever the cursor is while the record is open.
+  useEffect(() => {
+    if (!open) return;
+    const listen = (ev: ClipboardEvent) => paste(ev);
+    addEventListener("paste", listen);
+    return () => removeEventListener("paste", listen);
+  }, [open]);
   const tags = tagsOf(e), inTitle = splitTags(e.title).flatMap((p) => p.tag ?? []), hidden = tags.filter((t) => !inTitle.includes(t));
   const loose = looseTags(e), inNotes = open ? writtenTags({ ...e, title: "", text: "" }) : [];
   return (
     <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-pick={e.id} data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : lift.lifted ? "relative z-10 bg-card shadow-[0_0_0_1px_var(--border),0_10px_28px_#00000026]" : "hover:bg-muted/60")}>
+      onDragOver={(ev) => { if (!modern || picked || !ev.dataTransfer.types.includes("Files")) return; ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; setOver(true); }}
+      onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setOver(false); }}
+      onDrop={(ev) => { if (!over) return; setOver(false); ev.preventDefault(); const files = picturesIn(ev.dataTransfer); if (!files.length) return; if (!open) onOpen(e.id); onPictures(e, files); }}
+      className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : lift.lifted ? "relative z-10 bg-card shadow-[0_0_0_1px_var(--border),0_10px_28px_#00000026]" : "hover:bg-muted/60", over && "ring-3 ring-ring/50")}>
       <div className="flex items-start">
         {picked ? <button tabIndex={-1} aria-hidden onClick={(ev) => onPick(e.id, ev.shiftKey)}><PickMark on={picked.includes(e.id)} /></button> : <Mark entry={e} onChange={onChange} />}
         {open ? (
@@ -641,9 +712,10 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
               onStep(by);
             }} className="flex min-h-11 select-none [-webkit-touch-callout:none] min-w-0 flex-1 items-start gap-3 py-2.5 pr-4 text-left">
             <span className="min-w-0 flex-1">
-              <span className={cn("block text-[18px] leading-6", e.status === "done" && "text-muted-foreground")}><Tagged text={e.title} /></span>
+              <span className={cn("block text-[18px] leading-6", (e.status === "done" || !e.title.trim()) && "text-muted-foreground")}><Tagged text={e.title.trim() ? e.title : "Без названия"} /></span>
               {(info || !!hidden.length) && <span className="block text-[14px] leading-5 text-muted-foreground">{info}{!!hidden.length && <span className={cn(info && "ml-2")}><Tagged text={hidden.map((t) => "#" + t).join(" ")} /></span>}</span>}
             </span>
+            {!!e.images.length && <span aria-label={count(e.images.length, "изображение", "изображения", "изображений")} className="flex items-center gap-1 text-[15px] leading-6 text-muted-foreground"><IconPhoto size={17} /> {e.images.length}</span>}
             {!!e.notes.length && <span aria-label={count(e.notes.length, "комментарий", "комментария", "комментариев")} className="flex items-center gap-1 text-[15px] leading-6 text-muted-foreground"><IconMessageCircle size={17} /> {e.notes.length}</span>}
           </button>
         )}
@@ -653,8 +725,10 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
           <motion.div key="body" onAnimationComplete={() => open && body.current?.closest("li")?.scrollIntoView({ block: "nearest", behavior: "smooth" })} ref={body} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
             <div className="pb-3 pl-11 pr-4">
               <Textarea aria-label="Описание" rows={1} placeholder="Описание" value={e.text} onChange={(ev) => onChange({ ...e, text: ev.target.value })} className={cn(plain, "text-[17px] leading-relaxed md:text-[17px]")} />
+              <Pictures ids={e.images} uploads={sending} onDelete={(id) => onPictureDelete(e, id)} />
               <TagButtons tags={loose} onTag={onTag} className="mt-3">
                 <TagPicker all={allTags} own={tags} kept={inNotes} onAdd={(t) => onChange({ ...e, tags: [...e.tags, t] })} onDrop={(t) => onChange({ ...e, tags: e.tags.filter((x) => x !== t), title: dropTag(e.title, t), text: dropTag(e.text, t) })} className={loose.length ? "" : "-ml-3"} />
+                {modern && <PictureButton onFiles={(files) => onPictures(e, files)} />}
               </TagButtons>
               <ul className="mt-3">
                 {e.notes.map((n) => (
@@ -675,7 +749,7 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
             </div>
             <div className="rounded-b-[14px] border-t border-border bg-sidebar px-3 py-2">
               <ToggleGroup type="single" aria-label="Статус" spacing={0} value={e.status} onValueChange={(s) => s && onChange({ ...e, status: s as Status })} className="grid w-full grid-cols-3 rounded-[10px] bg-secondary p-0.5 sm:flex">
-                {statuses.map((s) => <ToggleGroupItem key={s} value={s} className="h-9 rounded-lg! px-2! sm:flex-auto last:max-sm:col-span-2 text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{statusNames[s]}</ToggleGroupItem>)}
+                {statuses.filter((s) => s !== "fix" || modern).map((s) => <ToggleGroupItem key={s} value={s} className="h-9 rounded-lg! px-2! sm:flex-auto text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{statusNames[s]}</ToggleGroupItem>)}
               </ToggleGroup>
               <span className="mt-1.5 flex min-w-0 items-center gap-1">
                 <SectionSelect value={e.section} sections={sections(e.projectId)} onChange={(section) => onChange({ ...e, section })} />

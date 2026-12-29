@@ -186,7 +186,7 @@ final class DragStrip: NSView {
         NSApp.windowsMenu = add("Окно", [item("Свернуть", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Увеличить", #selector(NSWindow.performZoom(_:)))])
         NSApp.mainMenu = main
     }
-    static let lists = ["Обзор", "В работе", "В планах", "Идеи", "Когда-нибудь", "Готово", "Заметки"]
+    static let lists = ["Обзор", "В работе", "Правки", "В планах", "Идеи", "Когда-нибудь", "Готово", "Заметки"]
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()

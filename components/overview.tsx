@@ -1,33 +1,54 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import { IconArrowRight, IconArrowUp, IconBulb, IconNote, IconPlus } from "@tabler/icons-react";
+import { IconArrowUp, IconNote, IconPlus } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { count, doneThisWeek, memoTitle, progress, when, type Entry, type Memo, type Project } from "@/lib/data";
-import { ProjectMark, toneOf } from "./project-look";
+import { count, doneThisWeek, memoTitle, progress, when, type Entry, type Memo, type Project, type Status } from "@/lib/data";
+import { ProjectObject, toneOf } from "./project-look";
 import { Tagged } from "./tags";
 
 const never = () => () => {};
 const place = "idea-project";
-const most = 4;
+const most = { doing: 8, fix: 5, next: 5 };
 
-/** The first page: a line for a new idea, every project with what is going on in it, and the latest notes. */
-export function Overview({ projects, entries, memos, idea, onIdea, onSave, onOpen, onMemo, onNotes, onDone }: {
+/** The first page: a line for a new idea, a shelf with the projects, what is going on in all of them, and the latest notes. */
+export function Overview({ projects, entries, memos, idea, onIdea, onSave, onOpen, onMemo, onDone }: {
   projects: Project[]; entries: Entry[]; memos: Memo[]; idea: string; onIdea: (text: string) => void; onSave: (projectId: string, title: string) => void;
-  onOpen: (projectId: string, entryId?: string) => void; onMemo: (id: string) => void; onNotes: () => void; onDone: (e: Entry) => void;
+  /** Opens a project or one of the lists, and a record in it. */
+  onOpen: (page: string, entryId?: string) => void; onMemo: (id: string) => void; onDone: (e: Entry) => void;
 }) {
-  const doing = entries.filter((e) => e.status === "doing"), week = doneThisWeek(entries);
-  // Projects with something in work go first.
-  const busy = new Set(doing.map((e) => e.projectId));
-  const order = [...projects.filter((p) => busy.has(p.id)), ...projects.filter((p) => !busy.has(p.id))];
+  const of = (status: Status) => entries.filter((e) => e.status === status), doing = of("doing"), fixes = of("fix"), planned = of("planned"), week = doneThisWeek(entries);
+  // One from every project, otherwise the project planned last would take all the places.
+  const next = projects.flatMap((p) => planned.find((e) => e.projectId === p.id) ?? []).slice(0, most.next);
+  const rows = { projects, onOpen, onDone };
   return (
     <>
       <h2 className="text-[30px] font-bold leading-tight tracking-tight">Обзор</h2>
-      <p className="mt-1 text-[17px] text-muted-foreground">{[doing.length ? `В работе ${doing.length}` : "Сейчас ничего не в работе", week && `за неделю готово ${week}`].filter(Boolean).join(", ")}</p>
+      <p className="mt-1 text-[17px] text-muted-foreground">{[doing.length ? `В работе ${doing.length}` : "Сейчас ничего не в работе", !!fixes.length && `правок ${fixes.length}`, !!week && `за неделю готово ${week}`].filter(Boolean).join(", ")}</p>
       <Capture projects={projects} text={idea} onText={onIdea} onSave={onSave} />
-      <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-5">
-        {order.map((p) => <ProjectCard key={p.id} project={p} entries={entries.filter((e) => e.projectId === p.id)} onOpen={(id) => onOpen(p.id, id)} onDone={onDone} />)}
-        {!!memos.length && <Notes memos={memos} onMemo={onMemo} onNotes={onNotes} />}
+      {/* A full row takes the whole width, a few projects stay together. */}
+      <ul aria-label="Проекты" style={{ maxWidth: projects.length * 190 }} className="mt-7 grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-x-1 gap-y-5 min-[820px]:grid-cols-[repeat(auto-fit,minmax(140px,1fr))] min-[820px]:gap-x-2">
+        {projects.map((p) => <li key={p.id}><Shelved project={p} entries={entries.filter((e) => e.projectId === p.id)} onOpen={() => onOpen(p.id)} /></li>)}
+      </ul>
+      <div className="mt-9 grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] items-start gap-x-10 gap-y-9">
+        <div className="grid gap-9">
+          <Section title="В работе" count={doing.length} onAll={() => onOpen("now")}>
+            {doing.length ? <Records entries={doing.slice(0, most.doing)} {...rows} /> : <p className="py-2.5 text-[17px] leading-6 text-muted-foreground">Сейчас ничего не в работе</p>}
+            <More n={doing.length - most.doing} onClick={() => onOpen("now")} />
+          </Section>
+          {!!fixes.length && (
+            <Section title="Правки" count={fixes.length} onAll={() => onOpen("fixes")}>
+              <Records entries={fixes.slice(0, most.fix)} {...rows} />
+              <More n={fixes.length - most.fix} onClick={() => onOpen("fixes")} />
+            </Section>
+          )}
+        </div>
+        {(!!next.length || !!memos.length) && (
+          <div className="grid gap-9">
+            {!!next.length && <Section title="Дальше" count={planned.length} onAll={() => onOpen("planned")}><Records entries={next} {...rows} /></Section>}
+            {!!memos.length && <Notes memos={memos} onMemo={onMemo} onNotes={() => onOpen("notes")} />}
+          </div>
+        )}
       </div>
     </>
   );
@@ -53,41 +74,45 @@ function Capture({ projects, text, onText, onSave }: { projects: Project[]; text
   );
 }
 
-function ProjectCard({ project: p, entries, onOpen, onDone }: { project: Project; entries: Entry[]; onOpen: (id?: string) => void; onDone: (e: Entry) => void }) {
-  const doing = entries.filter((e) => e.status === "doing"), planned = entries.filter((e) => e.status === "planned"), ideas = entries.filter((e) => e.status === "idea").length;
-  const { done, all } = progress(entries), next = planned[0];
+function Shelved({ project: p, entries, onOpen }: { project: Project; entries: Entry[]; onOpen: () => void }) {
+  const { done, all } = progress(entries), ideas = entries.filter((e) => e.status === "idea").length;
   return (
-    <section aria-label={p.name || "Новый проект"} style={toneOf(p)} className="flex flex-col rounded-[14px] bg-card px-2 pb-2 pt-2.5 shadow-[0_0_0_1px_var(--border),0_3px_10px_#0000000d]">
-      <button onClick={() => onOpen()} className="flex items-center gap-3 rounded-[10px] p-2 text-left hover:bg-muted/60">
-        <ProjectMark project={p} part={all ? done / all : 0} size={44} />
-        <span className="min-w-0 flex-1">
-          <span role="heading" aria-level={3} className="block truncate text-[19px] font-bold leading-6 text-tone">{p.name || "Новый проект"}</span>
-          <span className="block text-[14px] leading-5 text-muted-foreground">{all ? `Готово ${done} из ${all}` : ideas ? count(ideas, "идея", "идеи", "идей") : "Пока пусто"}</span>
-        </span>
-      </button>
-      {doing.length ? (
-        <ul>
-          {doing.slice(0, most).map((e) => (
-            <li key={e.id} className="flex items-start rounded-[10px] hover:bg-muted/60">
-              <Checkbox checked={false} aria-label={"Готово: " + e.title} onCheckedChange={() => onDone(e)} className="mx-2.5 my-3 size-5 rounded-[6px] border-[1.6px] after:-inset-x-2.5 dark:bg-transparent" />
-              <button onClick={() => onOpen(e.id)} className="min-h-11 min-w-0 flex-1 break-words py-2.5 pr-2 text-left text-[17px] leading-6"><Tagged text={e.title || "Без названия"} /></button>
-            </li>
-          ))}
-          {doing.length > most && <li><button onClick={() => onOpen()} className="min-h-11 w-full rounded-[10px] pl-10 text-left text-[15px] text-muted-foreground hover:bg-muted/60">Ещё {doing.length - most} в работе</button></li>}
-        </ul>
-      ) : (!!all || !!ideas) && <p className="px-2.5 py-2.5 text-[17px] leading-6 text-muted-foreground">Сейчас ничего не в работе</p>}
-      {next ? (
-        <button onClick={() => onOpen(next.id)} className="mt-auto flex min-h-11 items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[15px] text-muted-foreground hover:bg-muted/60">
-          <IconArrowRight aria-hidden className="size-[18px] shrink-0 text-tone" />
-          <span className="min-w-0 flex-1 truncate">Дальше: {next.title || "Без названия"}</span>
-          {planned.length > 1 && <span className="shrink-0">ещё {planned.length - 1}</span>}
-        </button>
-      ) : !!ideas && !!all && (
-        <button onClick={() => onOpen()} className="mt-auto flex min-h-11 items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[15px] text-muted-foreground hover:bg-muted/60">
-          <IconBulb aria-hidden className="size-[18px] shrink-0 text-tone" /> {count(ideas, "идея", "идеи", "идей")}
-        </button>
-      )}
+    <button onClick={onOpen} style={toneOf(p)} className="group flex w-full flex-col items-center rounded-[14px] px-1 py-2.5 text-center hover:bg-muted/60">
+      <ProjectObject project={p} className="size-[72px] transition-transform group-active:scale-95 min-[820px]:size-[84px]" />
+      <span className="mt-3 line-clamp-2 max-w-full text-[16px] font-semibold leading-5 [overflow-wrap:anywhere]">{p.name || "Новый проект"}</span>
+      {!!all && <span aria-hidden className="mt-2 h-[5px] w-[72px] overflow-hidden rounded-full bg-primary/20"><span style={{ width: `${(done / all) * 100}%` }} className="block h-full rounded-full bg-primary" /></span>}
+      <span className="mt-1.5 text-[14px] leading-5 text-muted-foreground">{all ? <><span className="sr-only">Готово </span>{done} из {all}</> : ideas ? count(ideas, "идея", "идеи", "идей") : "Пока пусто"}</span>
+    </button>
+  );
+}
+
+function Section({ title, count: n, onAll, children }: { title: string; count: number; onAll: () => void; children: React.ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-1 border-b border-border"><button onClick={onAll} className="flex min-h-11 w-full items-center text-left text-[17px]"><span className="flex-1 font-bold text-tone">{title}</span> <span className="text-[15px] text-muted-foreground">{n}</span></button></h3>
+      {children}
     </section>
+  );
+}
+
+const More = ({ n, onClick }: { n: number; onClick: () => void }) => n > 0 && <button onClick={onClick} className="min-h-11 w-full rounded-[10px] pl-8 text-left text-[15px] text-muted-foreground hover:bg-muted/60">Ещё {n}</button>;
+
+function Records({ entries, projects, onOpen, onDone }: { entries: Entry[]; projects: Project[]; onOpen: (page: string, entryId?: string) => void; onDone: (e: Entry) => void }) {
+  return (
+    <ul className="-mx-2">
+      {entries.map((e) => {
+        const p = projects.find((x) => x.id === e.projectId);
+        return (
+          <li key={e.id} style={toneOf(p)} className="flex items-start rounded-[10px] hover:bg-muted/60">
+            <Checkbox checked={false} aria-label={"Готово: " + e.title} onCheckedChange={() => onDone(e)} className="mx-2 my-2.5 size-5 rounded-[6px] border-[1.6px] after:-inset-x-2 dark:bg-transparent" />
+            <button onClick={() => onOpen(e.projectId, e.id)} className="min-w-0 flex-1 break-words py-2 pl-1 pr-2 text-left">
+              <span className="block text-[17px] leading-6"><Tagged text={e.title || "Без названия"} /></span>
+              <span className="block truncate text-[14px] leading-5 text-tone">{p?.name || "Новый проект"}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -95,15 +120,11 @@ function Notes({ memos, onMemo, onNotes }: { memos: Memo[]; onMemo: (id: string)
   // The server does not know the time zone of the reader.
   const here = useSyncExternalStore(never, () => true, () => false);
   return (
-    <section aria-label="Недавние заметки" className="rounded-[14px] bg-sidebar px-2 pb-2 pt-2.5">
-      <button onClick={onNotes} className="flex w-full items-center rounded-[10px] p-2 text-left hover:bg-muted">
-        <span role="heading" aria-level={3} className="flex-1 text-[17px] font-bold text-tone">Недавние заметки</span>
-        {memos.length > 3 && <span className="text-[15px] text-muted-foreground">все {memos.length}</span>}
-      </button>
-      <ul>
+    <Section title="Недавние заметки" count={memos.length} onAll={onNotes}>
+      <ul className="-mx-2">
         {memos.slice(0, 3).map((m) => (
           <li key={m.id}>
-            <button onClick={() => onMemo(m.id)} className="flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-2 text-left hover:bg-muted">
+            <button onClick={() => onMemo(m.id)} className="flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-2 text-left hover:bg-muted/60">
               <IconNote aria-hidden className="size-5 shrink-0 text-[#8a63d2]" />
               <span className="min-w-0 flex-1 truncate text-[17px]"><Tagged text={memoTitle(m).title} /></span>
               <span className="shrink-0 text-[14px] text-muted-foreground">{here && when(m.updated)}</span>
@@ -111,6 +132,6 @@ function Notes({ memos, onMemo, onNotes }: { memos: Memo[]; onMemo: (id: string)
           </li>
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }

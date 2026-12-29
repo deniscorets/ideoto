@@ -60,7 +60,7 @@ export function Transfer({ onData }: { onData: (data: Workspace) => void }) {
 
   return (
     <>
-      <p className="mb-4 text-[17px] leading-relaxed">Все проекты, записи и заметки одним файлом. При импорте они добавятся к тем, что уже есть, без повторов.</p>
+      <p className="mb-4 text-[17px] leading-relaxed">Все проекты, записи и заметки одним файлом. При импорте они добавятся к тем, что уже есть, без повторов. Изображения в файл не входят.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()} className="h-11 px-4 text-[15px]"><IconFileImport className="size-5" /> Импорт</Button>
         <Button variant="secondary" disabled={busy} onClick={save} className="h-11 px-4 text-[15px]"><IconFileExport className="size-5" /> Экспорт</Button>

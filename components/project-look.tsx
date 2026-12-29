@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Project } from "@/lib/data";
+import { cn } from "@/lib/utils";
 
 // Name, bright fill, what is drawn on the fill, text on light, text on dark.
 const tones: Record<string, [string, string, string, string, string]> = {
@@ -33,6 +34,16 @@ const icons: Record<string, [string, TablerIcon]> = {
 export function toneOf(p?: Project) {
   const [, fill, ink, light, dark] = tones[p?.color ?? "blue"] ?? tones.blue;
   return { "--tone": `light-dark(${light}, ${dark})`, "--primary": fill, "--primary-foreground": ink, "--ring": `light-dark(${light}, ${dark})` } as CSSProperties;
+}
+
+/** The project's icon as a thing: lit from above, with a thin edge and a shadow. */
+export function ProjectObject({ project, className }: { project: Project; className?: string }) {
+  const [, Icon] = icons[project.icon] ?? icons.box;
+  return (
+    <span aria-hidden style={toneOf(project)} className={cn("grid shrink-0 place-items-center rounded-[23.5%] bg-[linear-gradient(180deg,color-mix(in_oklab,var(--primary),#fff_16%),color-mix(in_oklab,var(--primary),#000_10%))] text-primary-foreground shadow-[inset_0_1px_0_#ffffff66,inset_0_0_0_1px_#0000001a,0_1px_2px_#00000033,0_7px_16px_#00000026]", className)}>
+      <Icon stroke={1.9} className="size-[56%]" />
+    </span>
+  );
 }
 
 /** The project's icon on its colour, inside the progress ring. */

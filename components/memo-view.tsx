@@ -8,7 +8,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlighter } from "@/lib/highlight";
 import { splitTags } from "@/lib/tags";
-import { hueOf } from "./tags";
+import { useTagTone } from "./tags";
 
 function CodeBlock({ code, name }: { code: string; name?: string }) {
   const [parts, setParts] = useState<{ code: string; list: [string, string][] }>();
@@ -44,8 +44,8 @@ function linkTags(node: Node) {
 const remarkTags = () => (tree: unknown) => linkTags(tree as Node);
 const OnTag = createContext<(tag: string) => void>(() => {});
 function Tag({ name, children }: { name: string; children: React.ReactNode }) {
-  const onTag = useContext(OnTag);
-  return <button type="button" onClick={() => onTag(name)} style={hueOf(name)} className="tag-ink hover:underline">{children}</button>;
+  const onTag = useContext(OnTag), tone = useTagTone();
+  return <button type="button" onClick={() => onTag(name)} {...tone(name)} className="tag-ink hover:underline">{children}</button>;
 }
 
 const components: Components = {
