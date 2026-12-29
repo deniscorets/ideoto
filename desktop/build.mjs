@@ -1,5 +1,5 @@
 // Builds the app for the system it runs on: on Windows an installer, on Linux an AppImage, a deb and an rpm package (rpm needs rpmbuild).
-// Usage: node build.mjs [--dir]. With --dir only the unpacked app is made. For the tests: VERSION, OUT, INSPECT=1, UPDATES (an address to update from instead of GitHub)
+// Usage: node build.mjs [--dir]. With --dir only the unpacked app is made. For the tests: VERSION, OUT, ARCH, INSPECT=1, UPDATES (an address to update from instead of GitHub)
 // and WEB (the interface from an earlier build).
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { build as bundle } from "esbuild";
 import { build } from "electron-builder";
 
 const here = import.meta.dirname, root = join(here, ".."), out = process.env.OUT ?? join(here, "build"), app = join(out, "app");
+const arch = process.env.ARCH ?? "x64";
 const version = process.env.VERSION ?? JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const npm = (at) => existsSync(join(at, "node_modules")) || execFileSync("npm", ["ci"], { cwd: at, stdio: "inherit", shell: true });
 
@@ -38,10 +39,10 @@ const files = await build({
     icon: join(here, "icon.png"),
     publish: process.env.UPDATES ? { provider: "generic", url: process.env.UPDATES } : { provider: "github", owner: "deniscorets", repo: "ideoto" },
     electronFuses: { runAsNode: false, enableCookieEncryption: true, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: !!process.env.INSPECT, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true },
-    win: { target: [{ target: "nsis", arch: "x64" }] },
+    win: { target: [{ target: "nsis", arch }] },
     // Installs for this user only, without questions and without administrator rights.
     nsis: { artifactName: "Ideoto-Setup.${ext}", oneClick: true, perMachine: false, installerLanguages: ["ru_RU"], language: "1049", deleteAppDataOnUninstall: false },
-    linux: { target: [{ target: "AppImage", arch: "x64" }, { target: "deb", arch: "x64" }, { target: "rpm", arch: "x64" }], category: "Office", executableName: "ideoto", syncDesktopName: true },
+    linux: { target: [{ target: "AppImage", arch }, { target: "deb", arch }, { target: "rpm", arch }], category: "Office", executableName: "ideoto", syncDesktopName: true },
     // The newer runtime does not need FUSE 2, which current systems no longer have.
     toolsets: { appimage: "1.0.3" },
     appImage: { artifactName: "Ideoto.${ext}" },

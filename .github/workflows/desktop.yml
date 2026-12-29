@@ -84,7 +84,7 @@ jobs:
       - name: rpm and update, on Fedora
         if: runner.os == 'Linux' && !cancelled() && steps.pack.outcome == 'success'
         run: |
-          docker run --rm --network host --shm-size 1g -e CI -e DATABASE_URL -e ARGS=--no-sandbox -v "$PWD:$PWD" -w "$PWD/desktop" -v "$(dirname "$(dirname "$(which node)")"):/node:ro" fedora:latest bash -c '
+          docker run --rm --network host --shm-size 1g -e CI -e DATABASE_URL -e APP_ARGS=--no-sandbox -v "$PWD:$PWD" -w "$PWD/desktop" -v "$(dirname "$(dirname "$(which node)")"):/node:ro" fedora:latest bash -c '
             dnf install -yq xorg-x11-server-Xvfb xorg-x11-xauth procps-ng libatomic >/dev/null && PATH="/node/bin:$PATH" xvfb-run -a node test/update.mjs rpm build/old/dist build/dist'
       - uses: actions/upload-artifact@v7
         if: "!cancelled()"

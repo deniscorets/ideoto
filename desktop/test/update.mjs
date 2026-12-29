@@ -11,11 +11,14 @@ import { finish, ok, root, server, wait } from "./server.mjs";
 
 const [kind, old, next] = process.argv.slice(2), windows = process.platform === "win32";
 if (!process.env.CI) finish(new Error("Only for a throwaway machine: set CI=1"));
-setTimeout(() => finish(new Error("Too long")), 280000).unref();
+setTimeout(() => { console.log("asked for: " + asked.join(", ") + "\n" + (windows ? "" : quiet("ps", "-eo", "pid,ppid,stat,etimes,args").split("\n").filter((l) => /deoto/.test(l) && !/node|Xvfb/.test(l)).map((l) => l.slice(0, 150)).join("\n"))); finish(new Error("Too long")); }, 150000).unref();
 const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const run = (file, ...args) => execFileSync(file, args, { stdio: ["ignore", "ignore", "inherit"] });
 const sudo = (...args) => (process.getuid() === 0 ? run(...args) : run("sudo", ...args));
 const quiet = (file, ...args) => { try { return execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } };
+
+// The packages share a profile, and each must start with an empty one.
+if (!windows) process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "ideoto-profile-"));
 
 function install() {
   if (kind === "nsis") {
@@ -32,9 +35,9 @@ function install() {
   else sudo("dnf", "install", "-y", "--nogpgcheck", resolve(old, "ideoto.rpm"));
   return "/opt/Ideoto/ideoto";
 }
-const args = ["--remote-debugging-port=9333", ...(process.env.ARGS?.split(" ") ?? [])];
+const args = ["--remote-debugging-port=9333", ...(process.env.APP_ARGS?.split(" ") ?? [])];
 const mine = kind === "appimage" ? "deoto.AppImage|/.mount_" : "/opt/Ideoto/ideoto";
-const running = () => (windows ? quiet("tasklist", "/FI", "IMAGENAME eq Ideoto.exe", "/NH").includes("Ideoto.exe") : !!quiet("pgrep", "-f", mine));
+const running = () => (windows ? quiet("tasklist", "/FI", "IMAGENAME eq Ideoto.exe", "/NH").includes("Ideoto.exe") : !!quiet("pgrep", "--runstates", "D,R,S", "-f", mine));
 async function kill() {
   const stop = (force) => (windows ? quiet("taskkill", "/F", "/IM", "Ideoto.exe", "/T") : quiet("pkill", force ? "-9" : "-15", "-f", mine));
   stop();
@@ -46,8 +49,11 @@ async function until(what, test, seconds = 60) {
   for (let i = 0; i < seconds * 4; i++) { if (await test()) return; await wait(250); }
   throw new Error("Waited too long: " + what);
 }
+let gone;
 async function open(exe) {
-  spawn(exe, args, { stdio: ["ignore", "ignore", "inherit"], detached: true }).unref();
+  const main = spawn(exe, args, { stdio: ["ignore", "ignore", "inherit"], detached: true });
+  // The debugging connection is no sign: the next version may inherit it.
+  gone = new Promise((done) => main.once("exit", done));
   let browser;
   await until("the app starts", async () => (browser = await chromium.connectOverCDP("http://127.0.0.1:9333").catch(() => undefined)));
   return browser;
@@ -94,11 +100,10 @@ try {
   await news.waitFor();
   ok("finds the new version by itself", true);
   await page.screenshot({ path: join(shots, kind + "-news.png") });
-  const closed = new Promise((done) => browser.once("disconnected", done));
+  const closed = gone;
   await news.getByRole("button", { name: "Обновить" }).click();
   await Promise.race([closed, page.locator("[data-sonner-toast][data-type=error]").first().waitFor({ timeout: 90000 }).then(async () => { throw new Error("Update: " + (await page.locator("[data-sonner-toast][data-type=error]").first().innerText())); }, () => closed)]);
   ok("downloaded: " + asked.join(", "), true);
-  await until("the old version is gone", () => !running(), 5).catch(() => {});
   await wait(3000);
   await until("the new version opens by itself", running, 90);
   ok("the new version opens by itself", true);

@@ -29,7 +29,7 @@ async function now() {
 }
 const fresh = async () => { await wait(400); page = await now(); page.setDefaultTimeout(15000); return page; };
 async function launch() {
-  app = await _electron.launch({ executablePath: exe, args: ["--user-data-dir=" + profile, ...(process.env.ARGS?.split(" ") ?? [])], timeout: 40000 });
+  app = await _electron.launch({ executablePath: exe, args: ["--user-data-dir=" + profile, ...(process.env.APP_ARGS?.split(" ") ?? [])], timeout: 40000 });
   await app.firstWindow();
   await fresh();
 }

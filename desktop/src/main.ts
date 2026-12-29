@@ -142,7 +142,12 @@ async function update() {
   await updates.fetch();
   if (!(await leave())) return;
   leaving = true;
-  updates.install();
+  try {
+    updates.install();
+  } catch (e) {
+    leaving = false;
+    throw e;
+  }
 }
 async function checkUpdates() {
   const tell = (message: string, detail?: string, buttons = ["Понятно"]) => dialog.showMessageBox(window, { type: "info", title: "Ideoto", message, detail, buttons, cancelId: buttons.length - 1, noLink: true });

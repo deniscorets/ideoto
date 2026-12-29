@@ -1,3 +1,4 @@
+import { app } from "electron";
 import { autoUpdater } from "electron-updater";
 import { Problem } from "./servers";
 
@@ -29,6 +30,17 @@ export const updates = {
     if (!this.next) throw new Problem("Новой версии нет");
     try { await autoUpdater.downloadUpdate(); } catch { throw new Problem("Не удалось скачать новую версию"); }
   },
-  /** Quits, puts the new version in place of this one and opens it. */
-  install: () => autoUpdater.quitAndInstall(true, true),
+  /** Puts the new version in place of this one, quits and opens it. */
+  install() {
+    let failed = false;
+    const fail = () => { failed = true; };
+    autoUpdater.on("error", fail);
+    // The new version may start before this one is gone.
+    app.releaseSingleInstanceLock();
+    autoUpdater.quitAndInstall(true, true);
+    autoUpdater.off("error", fail);
+    if (!failed) return;
+    app.requestSingleInstanceLock();
+    throw new Problem("Не удалось установить новую версию");
+  },
 };
