@@ -22,6 +22,7 @@ import { Logo } from "./logo";
 import { MemoPage, MemoRows } from "./memos";
 import { NoteRow } from "./note-row";
 import { Overview } from "./overview";
+import { isPick, PickBar, PickButton, PickMark, usePicking, type Picking } from "./picking";
 import { LookEditor, ProjectMark, toneOf } from "./project-look";
 import { SectionSelect, SectionTitle, sectionsOf } from "./sections";
 import { SettingsPage, type ServerLink } from "./settings";
@@ -69,6 +70,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
   const [me, setMe] = useState(signedIn);
   const mac = useSyncExternalStore(() => () => {}, () => /Mac|iPhone|iPad/.test(navigator.platform), () => true);
   const search = useRef<HTMLInputElement>(null);
+  const picking = usePicking(), { picked, stop: stopPicking } = picking;
 
   // On a phone the sections are a page of their own, "menu". Beside a wide page they are always in sight.
   const shown = view === "menu" ? (wide ? "home" : undefined) : (view ?? "home");
@@ -85,10 +87,14 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
     if (history.state?.view) history.replaceState({ ...history.state, view: undefined }, "");
     const back = (e: PopStateEvent) => {
       setOpenId(undefined);
+      stopPicking();
       setView(e.state?.view);
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) setOpenId(undefined);
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        setOpenId(undefined);
+        stopPicking();
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         search.current?.focus();
@@ -100,7 +106,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
       removeEventListener("popstate", back);
       removeEventListener("keydown", key);
     };
-  }, []);
+  }, [stopPicking]);
   // Changes made on other devices appear by themselves. This is safe while something is being edited:
   // the answer is used only if every local change has already been saved.
   useEffect(() => {
@@ -139,6 +145,7 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
   function go(next: string, entry?: string) {
     if (next !== view) history.pushState({ view: next }, "");
     setView(next);
+    picking.stop();
     open(entry);
     setQuery("");
   }
@@ -218,7 +225,17 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
     } } });
   }
   const tags = countTags([...entries, ...written]), allTags = tags.map(([t]) => t);
+  const pickProps = {
+    picked,
+    onPick: (id: string, range: boolean) => { open(); picking.pick(id, range); },
+    onPicking: () => { if (picked) return picking.stop(); open(); picking.start(); },
+  };
+  const titleOf = (id: string) => {
+    const e = entries.find((x) => x.id === id), m = e ? undefined : memos.find((x) => x.id === id);
+    return e ? e.title.trim() || "Без названия" : m && memoTitle(m).title;
+  };
   const rowProps = {
+    ...pickProps,
     allTags,
     openId, projects, onOpen: open, onAdd: add,
     onPlace: (list: string[], id: string) => {
@@ -306,8 +323,8 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
           <TagPage key={shown} tag={tag} entries={entries} memos={written} onMemo={(id) => go("memo:" + id)} rows={rowProps} />
         ) : shown === "notes" || shown.startsWith("memo:") ? (
           <>
-            <h2 className="mb-7 flex items-center gap-3 text-[30px] font-bold tracking-tight"><IconNote size={31} className="text-[#8a63d2]" /> Заметки</h2>
-            <MemoRows memos={written} projects={projects} onOpen={(id) => go("memo:" + id)} />
+            <h2 className="mb-7 flex items-center gap-3 text-[30px] font-bold tracking-tight"><IconNote size={31} className="text-[#8a63d2]" /> <span className="flex-1">Заметки</span>{!!written.length && <PickButton onClick={pickProps.onPicking} />}</h2>
+            <MemoRows {...pickProps} memos={written} projects={projects} onOpen={(id) => go("memo:" + id)} />
             {!written.length && <Nothing icon={IconNote} title="Заметок пока нет">Нажмите на плюс внизу и запишите первую.</Nothing>}
           </>
         ) : shown === "settings" ? (
@@ -413,12 +430,13 @@ export function Workspace({ me: signedIn, initial, server }: { me: User; initial
           </AnimatePresence>
         )}
 
-        {shown && shown !== "home" && shown !== "done" && shown !== "settings" && !memo && !tag && !openHere && (
+        {shown && shown !== "home" && shown !== "done" && shown !== "settings" && !memo && !tag && !openHere && !picked && (
           <motion.div style={toneOf(project)} initial={{ scale: 0 }} animate={{ scale: 1 }} className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-6 z-30 group-has-[[data-styling]]/app:hidden md:right-8">
             <Button size="icon" onClick={() => (project || isList(shown) ? add() : addMemo())} aria-label={project || isList(shown) ? "Новая запись" : "Новая заметка"} className="size-14 rounded-full shadow-[0_2px_6px_#00000033,0_10px_24px_#00000033] active:scale-90"><IconPlus className="size-7" /></Button>
           </motion.div>
         )}
-        <Toaster position="bottom-center" toastOptions={{ classNames: { title: "text-[15px]", actionButton: "h-9! rounded-lg! bg-transparent! px-3! text-[15px]! font-semibold! text-tone!" } }} duration={6000} mobileOffset={{ bottom: "calc(6rem + env(safe-area-inset-bottom))" }} />
+        {picked && <PickBar picked={picked} titleOf={titleOf} onAll={picking.all} onDone={picking.stop} />}
+        <Toaster position="bottom-center" offset={picked ? { bottom: "6rem" } : undefined} toastOptions={{ classNames: { title: "text-[15px]", actionButton: "h-9! rounded-lg! bg-transparent! px-3! text-[15px]! font-semibold! text-tone!" } }} duration={6000} mobileOffset={{ bottom: "calc(6rem + env(safe-area-inset-bottom))" }} />
       </SidebarProvider>
     </MotionConfig>
   );
@@ -443,7 +461,7 @@ function SideRow({ active, onClick, children }: { active: boolean; onClick: () =
 
 const bare = ({ id, projectId, status, section, title, text, tags, rank }: Entry) => ({ id, projectId, status, section, title, text, tags, rank });
 
-type RowProps = { openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
+type RowProps = Picking & { onPicking: () => void; openId?: string; projects: Project[]; onOpen: (id?: string) => void; onChange: (e: Entry) => void; onNote: (e: Entry, text: string) => void; onDelete: (e: Entry) => void; sections: (projectId: string) => string[]; onRename: (projectId: string, from: string, to: string) => void; onAdd: (at: { section: string; status: Status }) => void; onPlace: (list: string[], id: string) => void; onNoteChange: (e: Entry, n: Note) => void; onNoteDelete: (e: Entry, n: Note) => void; onTag: (tag: string) => void; allTags: string[] };
 
 function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: RowProps }) {
   const { icon: Icon, ...l } = lists[id];
@@ -453,7 +471,7 @@ function ListPage({ id, entries, rows }: { id: ListId; entries: Entry[]; rows: R
   const own = id === "done" ? all.sort((a, b) => (b.done ?? "").localeCompare(a.done ?? "")) : all;
   return (
     <>
-      <h2 className="mb-7 flex items-center gap-3 text-[30px] font-bold tracking-tight"><Icon size={31} className={l.color} /> {l.name}</h2>
+      <h2 className="mb-7 flex items-center gap-3 text-[30px] font-bold tracking-tight"><Icon size={31} className={l.color} /> <span className="flex-1">{l.name}</span>{!!own.length && <PickButton onClick={rows.onPicking} />}</h2>
       {id === "done" ? journal(own.slice(0, limit)).map(([name, items]) => (
         <section key={name} className="mt-8">
           <h3 className={groupTitle}>{name}</h3>
@@ -472,13 +490,13 @@ function TagPage({ tag, entries, memos, onMemo, rows }: { tag: string; entries: 
   const own = entries.filter((e) => e.id === rows.openId || tagsOf(e).includes(tag)), notes = memos.filter((m) => tagsOf(m).includes(tag));
   return (
     <>
-      <h2 style={hueOf(tag)} className="flex items-center gap-2 text-[30px] font-bold tracking-tight"><IconHash size={31} className="tag-ink shrink-0" /> <span className="min-w-0 break-words">{tag}</span></h2>
+      <h2 style={hueOf(tag)} className="flex items-center gap-2 text-[30px] font-bold tracking-tight"><IconHash size={31} className="tag-ink shrink-0" /> <span className="min-w-0 flex-1 break-words">{tag}</span>{!!(own.length + notes.length) && <PickButton onClick={rows.onPicking} />}</h2>
       {(["doing", "planned", "idea", "memos", "someday", "done"] as const).map((s) => {
         const list = s === "memos" ? [] : own.filter((e) => e.status === s);
         return (s === "memos" ? notes : list).length ? (
           <section key={s} className="mt-8">
             <h3 className={groupTitle}>{s === "memos" ? "Заметки" : groupName(s)}</h3>
-            {s === "memos" ? <MemoRows memos={notes} projects={rows.projects} onOpen={onMemo} /> : <Rows entries={list} {...rows} withProject />}
+            {s === "memos" ? <MemoRows picked={rows.picked} onPick={rows.onPick} memos={notes} projects={rows.projects} onOpen={onMemo} /> : <Rows entries={list} {...rows} withProject />}
           </section>
         ) : null;
       })}
@@ -511,6 +529,7 @@ function ProjectPage({ project: p, entries, memos, onProject, onRemove, onMemo, 
         <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-label="Изменить значок и цвет" className="size-[46px] rounded-full active:scale-90"><ProjectMark project={p} part={part(entries, p.id)} size={46} /></Button>
         <Textarea rows={1} autoFocus={!p.name} aria-label="Название проекта" placeholder="Новый проект" maxLength={60} value={p.name} onChange={(e) => onProject({ ...p, name: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} className={cn(plain, "min-w-0 flex-1 text-[28px] font-bold leading-[1.15] tracking-tight md:text-[30px]")} />
         <span className="flex items-center">
+        {!!(entries.length + memos.length) && <PickButton onClick={rows.onPicking} />}
         <Button variant="ghost" size="icon" onClick={onAddMemo} aria-label="Новая заметка" title="Новая заметка" className="size-11 rounded-full text-muted-foreground"><IconFilePlus className="size-[22px]" /></Button>
         <Button variant="ghost" size="icon" onClick={() => setStyling(!styling)} aria-expanded={styling} aria-label="Оформление" title="Оформление" className="size-11 rounded-full text-muted-foreground"><IconPalette className="size-[22px]" /></Button>
         </span>
@@ -527,7 +546,7 @@ function ProjectPage({ project: p, entries, memos, onProject, onRemove, onMemo, 
         if (s === "memos") return memos.length ? (
           <section key={s} className="mt-8">
             <h3 className={groupTitle}>Заметки</h3>
-            <MemoRows memos={memos} onOpen={onMemo} />
+            <MemoRows picked={rows.picked} onPick={rows.onPick} memos={memos} onOpen={onMemo} />
           </section>
         ) : null;
         const own = entries.filter((e) => e.status === s);
@@ -580,7 +599,7 @@ function Rows({ entries, withProject, dates, ...rows }: RowProps & { entries: En
     <Reorder.Group as="ul" axis="y" values={shown.map((e) => e.id)} onReorder={setOrder}>
       <AnimatePresence initial={false} mode="popLayout">
         {shown.map((e, i) => (
-          <Row key={e.id} {...rows} entry={e} open={rows.openId === e.id} fixed={!!dates} onStep={(by) => step(e.id, by)} onDrop={() => { if (order) rows.onPlace(order, e.id); setOrder(undefined); }} info={[withProject && rows.projects.find((p) => p.id === e.projectId)?.name, dates?.[i]].filter(Boolean).join(" · ")} />
+          <Row key={e.id} {...rows} entry={e} open={rows.openId === e.id} fixed={!!dates || !!rows.picked} onStep={(by) => step(e.id, by)} onDrop={() => { if (order) rows.onPlace(order, e.id); setOrder(undefined); }} info={[withProject && rows.projects.find((p) => p.id === e.projectId)?.name, dates?.[i]].filter(Boolean).join(" · ")} />
         ))}
       </AnimatePresence>
     </Reorder.Group>
@@ -596,7 +615,7 @@ function Mark({ entry: e, onChange }: { entry: Entry; onChange: (e: Entry) => vo
   );
 }
 
-function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, ref }: RowProps & {
+function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, onOpen, onChange, onNote, onNoteChange, onNoteDelete, onDelete, onStep, onDrop, picked, onPick, ref }: RowProps & {
   entry: Entry; open: boolean; info: string; fixed: boolean; onStep: (by: number) => void; onDrop: () => void; ref?: React.Ref<HTMLLIElement>;
 }) {
   const [text, setText] = useState("");
@@ -606,15 +625,15 @@ function Row({ entry: e, open, info, fixed, projects, sections, onTag, allTags, 
   const tags = tagsOf(e), inTitle = splitTags(e.title).flatMap((p) => p.tag ?? []), hidden = tags.filter((t) => !inTitle.includes(t));
   const loose = looseTags(e), inNotes = open ? writtenTags({ ...e, title: "", text: "" }) : [];
   return (
-    <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+    <Reorder.Item as="li" value={e.id} dragListener={false} dragControls={controls} onDragEnd={onDrop} ref={ref} style={toneOf(projects.find((x) => x.id === e.projectId))} layout="position" data-pick={e.id} data-card={open || undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className={cn("-mx-3 scroll-my-4 rounded-[14px] transition-[background-color,box-shadow,margin] duration-300 md:-mx-4", open ? "relative z-10 my-4 bg-card shadow-[0_0_0_1px_var(--border),0_3px_8px_#0000000f,0_16px_40px_#0000001f]" : lift.lifted ? "relative z-10 bg-card shadow-[0_0_0_1px_var(--border),0_10px_28px_#00000026]" : "hover:bg-muted/60")}>
       <div className="flex items-start">
-        <Mark entry={e} onChange={onChange} />
+        {picked ? <button tabIndex={-1} aria-hidden onClick={(ev) => onPick(e.id, ev.shiftKey)}><PickMark on={picked.includes(e.id)} /></button> : <Mark entry={e} onChange={onChange} />}
         {open ? (
           <Textarea autoFocus={!e.title} aria-label="Название" rows={1} placeholder="Новая запись" value={e.title} onChange={(ev) => onChange({ ...e, title: ev.target.value.replace(/\n/g, " ") })}
             onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); onOpen(); } }} className={cn(plain, "min-w-0 flex-1 py-2.5 pr-4 text-[18px] font-semibold leading-6 md:text-[18px]")} />
         ) : (
-          <button {...(fixed ? {} : lift.bind)} aria-keyshortcuts={fixed ? undefined : "Alt+ArrowUp Alt+ArrowDown"} onClick={(ev) => { ev.stopPropagation(); if (!lift.dragged()) onOpen(e.id); }}
+          <button {...(fixed ? {} : lift.bind)} aria-pressed={picked?.includes(e.id)} aria-keyshortcuts={fixed ? undefined : "Alt+ArrowUp Alt+ArrowDown"} onClick={(ev) => { ev.stopPropagation(); if (lift.dragged()) return; if (isPick(ev, picked)) onPick(e.id, ev.shiftKey); else onOpen(e.id); }}
             onKeyDown={(ev) => {
               const by = { ArrowUp: -1, ArrowDown: 1 }[ev.key];
               if (!by || !ev.altKey || fixed) return;

@@ -108,6 +108,13 @@ import WebKit
         ok("own fonts", try await js("await document.fonts.ready; return ['Onest', 'JetBrains'].every((n) => [...document.fonts].some((f) => f.family.includes(n) && f.status === 'loaded'))") as? Bool == true)
         try await shot("note")
 
+        step = "copying"
+        ok("menu: planned", menu("В работе")); try await until("document.querySelector('[aria-label=\"Выбрать несколько\"]')")
+        let board = NSPasteboard.general, before = board.string(forType: .string)
+        try await click("Выбрать несколько"); try await click("Все"); try await click("Копировать"); try await until("document.body.innerText.includes('Скопировано')")
+        ok("chosen records are copied as a list", board.string(forType: .string)?.contains("- Сеть") == true)
+        if let before { board.clearContents(); board.setString(before, forType: .string) }
+
         step = "files"
         ok("picture goes up and comes back", try await js("""
           const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').fillRect(0, 0, 64, 64);

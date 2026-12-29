@@ -29,7 +29,7 @@ async function now() {
 }
 const fresh = async () => { await wait(400); page = await now(); page.setDefaultTimeout(15000); return page; };
 async function launch() {
-  app = await _electron.launch({ executablePath: exe, args: ["--user-data-dir=" + profile, ...(process.env.APP_ARGS?.split(" ") ?? [])], timeout: 40000 });
+  app = await _electron.launch({ executablePath: exe, args: ["--user-data-dir=" + profile, /* On a Mac the key store holds up every new build. */ "--use-mock-keychain", ...(process.env.APP_ARGS?.split(" ") ?? [])], timeout: 40000 });
   await app.firstWindow();
   await fresh();
 }
@@ -92,6 +92,14 @@ try {
   await page.getByLabel("Название", { exact: true }).fill("С компьютера");
   ok("last edit is saved before leaving", await page.evaluate(() => window.ideoto.flush()));
   ok("the other device has it", (await other.data()).entries.some((e) => e.title === "С компьютера"));
+
+  // Several at once
+  await menu("В работе");
+  await page.getByRole("button", { name: "Выбрать несколько" }).click();
+  await page.getByRole("button", { name: "Все", exact: true }).click();
+  await page.getByRole("button", { name: "Копировать" }).click();
+  await see("Скопировано");
+  ok("chosen records are copied as a list", (await app.evaluate(({ clipboard }) => clipboard.readText())).split(/\r?\n/).includes("- Сеть"));
 
   // Notes and files
   ok("menu: new note", await menu("Новая заметка"));
@@ -202,6 +210,7 @@ try {
   finish();
 } catch (e) {
   await shot("stop").catch(() => {});
+  for (const p of app?.windows() ?? []) console.log("page: " + (await Promise.race([p.evaluate(() => JSON.stringify({ at: location.href, state: document.readyState, text: document.body.innerText.slice(0, 200), requests: performance.getEntriesByType("resource").map((r) => [r.name.slice(-40), Math.round(r.startTime), Math.round(r.duration)]) })), wait(3000).then(() => "does not answer")]).catch((e) => e.message)));
   await app?.close().catch(() => {});
   await Promise.all([one?.end(), two?.end()]).catch(() => {});
   finish(e);

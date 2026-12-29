@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { memoTitle, when, type Memo, type Project } from "@/lib/data";
 import { dropTag, looseTags, tagsOf } from "@/lib/tags";
+import { isPick, PickMark, type Picking } from "./picking";
 import { TagPicker } from "./tag-picker";
 import { TagButtons, Tagged } from "./tags";
 
@@ -15,15 +16,15 @@ import { TagButtons, Tagged } from "./tags";
 const MemoEditor = dynamic(() => import("./memo-editor"), { ssr: false });
 const MemoView = dynamic(() => import("./memo-view"), { ssr: false });
 
-export function MemoRows({ memos, projects, onOpen }: { memos: Memo[]; projects?: Project[]; onOpen: (id: string) => void }) {
+export function MemoRows({ memos, projects, onOpen, picked, onPick }: Picking & { memos: Memo[]; projects?: Project[]; onOpen: (id: string) => void }) {
   return (
     <ul>
       {memos.map((m) => {
         const { title, rest } = memoTitle(m), project = projects?.find((p) => p.id === m.projectId)?.name;
         return (
-          <li key={m.id} className="-mx-3 rounded-[14px] hover:bg-muted/60 md:-mx-4">
-            <button onClick={(e) => { e.stopPropagation(); onOpen(m.id); }} className="flex w-full items-start py-2.5 pr-4 text-left">
-              <span className="grid w-11 shrink-0 place-items-center pt-0.5"><IconNote aria-hidden size={21} className="text-tone" /></span>
+          <li key={m.id} data-pick={m.id} className="-mx-3 rounded-[14px] hover:bg-muted/60 md:-mx-4">
+            <button aria-pressed={picked?.includes(m.id)} onClick={(e) => { e.stopPropagation(); if (isPick(e, picked)) onPick(m.id, e.shiftKey); else onOpen(m.id); }} className="flex w-full select-none items-start py-2.5 pr-4 text-left">
+              {picked ? <span className="-my-2.5"><PickMark on={picked.includes(m.id)} /></span> : <span className="grid w-11 shrink-0 place-items-center pt-0.5"><IconNote aria-hidden size={21} className="text-tone" /></span>}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[18px] leading-6"><Tagged text={title} /></span>
                 <span className="block truncate text-[14px] leading-5 text-muted-foreground"><Tagged text={[when(m.updated), project, looseTags(m).map((t) => "#" + t).join(" "), rest].filter(Boolean).join(" · ")} /></span>

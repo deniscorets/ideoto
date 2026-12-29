@@ -61,6 +61,8 @@ async function start() {
   clearTimeout(retry);
   const { servers, current, next } = await app({ do: "state" }), server = servers.find((s) => s.id === current)?.name;
   if (!server) return chooseServer();
+  // The first answer can take a while: a slow server, or a system that asks for the password of its key store.
+  const slow = document.getElementById("root")!.childElementCount ? undefined : setTimeout(() => root.render(<main className={screen}><Welcome title="Подключение…" hint={server} /></main>), 1000);
   try {
     const session = await ask<{ user: Parameters<typeof toUser>[0] } | null>("/api/auth/get-session");
     if (!session) {
@@ -75,6 +77,8 @@ async function start() {
     if (next) setTimeout(() => news(next), 500);
   } catch {
     trouble(server, "Сервер не отвечает");
+  } finally {
+    clearTimeout(slow);
   }
 }
 start();
