@@ -49,9 +49,8 @@ open /Applications/Ideoto.app
 npm version 0.2.1 --no-git-tag-version      # номер один для сервера и приложения
 git commit -am "Ideoto 0.2.1" && git tag v0.2.1 && git push origin main v0.2.1
 mac/build.sh && mac/pack.sh                 # Ideoto.zip и Ideoto.dmg
-docker buildx build --platform linux/amd64 --load -t deniscorets/ideoto:0.2.1 .
 deploy/bundle.sh                            # ideoto-server.tar.gz
-docker push deniscorets/ideoto:0.2.1 && docker push deniscorets/ideoto:latest
+docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.1 -t deniscorets/ideoto:latest .
 gh release create v0.2.1 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz --title "Ideoto 0.2.1" --notes "Что нового"
 ```
 
