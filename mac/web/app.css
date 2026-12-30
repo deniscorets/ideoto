@@ -12,6 +12,11 @@ html {
 [data-shell="mac"] [data-slot="sidebar-header"] {
   padding-top: 42px !important;
 }
+/* The upper 28 px of the window belong to its title bar and do not take clicks. */
+[data-shell="mac"] .memo-bar {
+  margin-top: -12px;
+  padding-top: 30px;
+}
 @media (max-width: 819px) {
   [data-shell="mac"] main > div > div {
     padding-top: 48px !important;

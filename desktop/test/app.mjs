@@ -137,6 +137,11 @@ try {
   // Notes and files
   ok("menu: new note", await menu("Новая заметка"));
   await page.locator(".cm-content").click();
+  const bold = page.getByRole("toolbar", { name: "Форматирование" }).getByRole("button", { name: "Полужирный" });
+  await bold.click();
+  await page.keyboard.type("да");
+  ok("panel of a note", (await page.locator(".cm-content").innerText()).trim() === "**да**" && (await bold.getAttribute("aria-pressed")) === "true");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.evaluate(() => {
     const d = new DataTransfer();
     d.setData("text/plain", "# План\n```ts\nconst a = 1;\n```");

@@ -117,7 +117,10 @@ import WebKit
         ok("other device has it", try await other.entries().contains { $0["title"] as? String == "С Mac" })
 
         step = "notes"
-        ok("menu: new note", menu("Новая заметка")); try await until("document.querySelector('.cm-content')")
+        ok("menu: new note", menu("Новая заметка")); try await until("document.querySelector('.cm-content') && document.querySelector('[role=toolbar] [aria-label=\"Полужирный\"]')")
+        let bold = "document.querySelector('[role=toolbar] [aria-label=\"Полужирный\"]').click()", text = "document.querySelector('.cm-content').innerText.trim()"
+        _ = try await js(bold); try await until("\(text) === '****'"); _ = try await js(bold); try await until("!\(text).includes('*')")
+        ok("panel of a note, clear of the title bar", try await js("return getComputedStyle(document.querySelector('.memo-bar')).paddingTop") as? String == "30px")
         _ = try await js("const d = new DataTransfer(); d.setData('text/plain', '# План\\n```ts\\nconst a = 1;\\n```'); const e = document.querySelector('.cm-content'); e.focus(); e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));")
         try await until("document.querySelector('.cm-code .hl-keyword')")
         try await click("Просмотр"); try await until("document.querySelector('.memo-view pre .hl-keyword')")

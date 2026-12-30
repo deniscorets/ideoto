@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useEffectEvent, useRef } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting, syntaxTree } from "@codemirror/language";
@@ -9,8 +9,10 @@ import { Compartment, EditorState, Facet, RangeSetBuilder } from "@codemirror/st
 import { Decoration, EditorView, keymap, MatchDecorator, placeholder, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { toast } from "sonner";
 import { highlighter } from "@/lib/highlight";
+import { formatOf, toggleStyle, type Format, type Style } from "@/lib/markdown-edit";
 import { maxMemo } from "@/lib/rules";
 import { isTag, tagPattern, toneOfTag } from "@/lib/tags";
+import { MemoBar, phoneBar, screenBottom } from "./memo-bar";
 import { TagTones } from "./tags";
 
 const titleLine = Decoration.line({ class: "cm-title" }), codeLine = Decoration.line({ class: "cm-code" });
@@ -51,29 +53,48 @@ const tagLooks = ViewPlugin.fromClass(class {
 }, { decorations: (v) => v.decorations });
 
 const language = new Compartment();
-const languageOf = (on: boolean) => (on ? markdown({ base: markdownLanguage, codeLanguages: languages }) : []);
+// The sidebar listens to the same keys, so they go no further.
+const styleKeys = keymap.of(([["Mod-b", "bold"], ["Mod-i", "italic"]] as [string, Style][]).map(([key, style]) => ({ key, stopPropagation: true, preventDefault: true, run: (v: EditorView) => { const step = toggleStyle(v.state, style); if (step) v.dispatch(step); return true; } })));
 
-export default function MemoEditor({ value, isMarkdown, autoFocus, onChange }: { value: string; isMarkdown: boolean; autoFocus: boolean; onChange: (text: string) => void }) {
+/** Keeps the line being written above the panel, which lies on the keyboard of a phone. */
+function lift(v: EditorView) {
+  const at = v.hasFocus && v.coordsAtPos(v.state.selection.main.head), page = v.dom.closest("main");
+  const under = at && page ? at.bottom + 12 - (screenBottom() - phoneBar) : 0;
+  if (under > 0) page!.scrollTop += under;
+}
+const languageOf = (on: boolean) => (on ? [markdown({ base: markdownLanguage, codeLanguages: languages }), styleKeys] : []);
+
+export default function MemoEditor({ value, isMarkdown, autoFocus, wide, onChange }: { value: string; isMarkdown: boolean; autoFocus: boolean; wide: boolean; onChange: (text: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
+  const [bar, setBar] = useState<{ view: EditorView; format: Format; writing: boolean }>();
   const tones = useContext(TagTones), latest = useRef(tones);
   useEffect(() => { latest.current = tones; }, [tones]);
   const changed = useEffectEvent(onChange);
+  const looked = useEffectEvent((v: EditorView) => {
+    const next = { view: v, format: formatOf(v.state), writing: v.hasFocus };
+    setBar((old) => (old?.view === v && old.writing === next.writing && JSON.stringify(old.format) === JSON.stringify(next.format) ? old : next));
+  });
   const start = useEffectEvent(() => {
     const v = new EditorView({
       parent: box.current!,
       state: EditorState.create({
         doc: value,
         extensions: [
-          history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping, placeholder("Новая заметка"),
-          language.of(languageOf(isMarkdown)), syntaxHighlighting(highlighter), looks, tagTones.of(latest), tagLooks,
+          language.of(languageOf(isMarkdown)), history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping, placeholder("Новая заметка"),
+          syntaxHighlighting(highlighter), looks, tagTones.of(latest), tagLooks,
           EditorView.contentAttributes.of({ "aria-label": "Текст заметки", spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
+          // The panel lies over the upper edge of a wide page.
+          EditorView.scrollMargins.of(() => ({ top: wide && isMarkdown ? 90 : 0 })),
           EditorState.changeFilter.of((tr) => {
             if (tr.newDoc.length <= maxMemo || tr.newDoc.length <= tr.startState.doc.length) return true;
             toast.error("Заметка слишком длинная", { id: "memo-size" });
             return false;
           }),
-          EditorView.updateListener.of((u) => { if (u.docChanged && !u.transactions.some((tr) => tr.isUserEvent("sync"))) changed(u.state.doc.toString()); }),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged && !u.transactions.some((tr) => tr.isUserEvent("sync"))) changed(u.state.doc.toString());
+            if (u.transactions.length || u.focusChanged) looked(u.view);
+          }),
         ],
       }),
     });
@@ -100,5 +121,23 @@ export default function MemoEditor({ value, isMarkdown, autoFocus, onChange }: {
     v.dispatch({ changes: { from, to: old.length - end, insert: value.slice(from, value.length - end) }, userEvent: "sync" });
   }, [value]);
 
-  return <div ref={box} className="memo-editor" />;
+  const phone = isMarkdown && !wide && !!bar?.writing;
+  useEffect(() => {
+    const v = bar?.view, screen = window.visualViewport;
+    if (!phone || !v) return;
+    const raise = () => lift(v);
+    raise();
+    screen?.addEventListener("resize", raise);
+    return () => screen?.removeEventListener("resize", raise);
+  }, [phone, bar?.view]);
+  useEffect(() => { if (phone && bar) lift(bar.view); }, [phone, bar, value]);
+
+  return (
+    <>
+      {isMarkdown && bar && <MemoBar {...bar} wide={wide} />}
+      <div ref={box} className="memo-editor" />
+      {/* Room to scroll the last lines above the keyboard. */}
+      {phone && <div aria-hidden className="h-[45dvh]" />}
+    </>
+  );
 }

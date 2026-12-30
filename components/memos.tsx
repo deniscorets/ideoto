@@ -66,7 +66,7 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, 
       <TagButtons tags={loose} onTag={onTag} className="mb-4">
         <TagPicker all={allTags} own={tagsOf(m)} onAdd={(t) => onChange({ ...m, tags: [...m.tags, t] })} onDrop={(t) => onChange({ ...m, tags: m.tags.filter((x) => x !== t), text: dropTag(m.text, t) })} className={loose.length ? "" : "-ml-3"} />
       </TagButtons>
-      {read ? <MemoView text={m.text} onTag={onTag} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} isMarkdown={isMarkdown} autoFocus={writing} onChange={(text) => onChange({ ...m, text })} />}
+      {read ? <MemoView text={m.text} onTag={onTag} onChange={(text) => onChange({ ...m, text })} /> : <MemoEditor value={m.text} wide={wide} isMarkdown={isMarkdown} autoFocus={writing} onChange={(text) => onChange({ ...m, text })} />}
     </article>
   );
 }
