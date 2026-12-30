@@ -51,9 +51,13 @@ const watchScreen = (tell: () => void) => {
 };
 export const screenBottom = () => { const v = window.visualViewport; return v ? Math.round(v.offsetTop + v.height) : innerHeight; };
 const useScreenBottom = () => useSyncExternalStore(watchScreen, screenBottom, () => 0);
+/** Something as high as a keyboard covers the page. There is none with a keyboard of its own or before it opens. */
+const hasKeyboard = () => { const v = window.visualViewport; return !!v && document.documentElement.clientHeight - v.height * v.scale > 120; };
+const useKeyboard = () => useSyncExternalStore(watchScreen, hasKeyboard, () => false);
 
 /** Formatting of a Markdown note: above the text, or on the keyboard of a phone while the text is being written. */
 export function MemoBar({ view, format: f, wide, writing }: { view: EditorView; format: Format; wide: boolean; writing: boolean }) {
+  const keyboard = useKeyboard();
   const run = (command: Command) => { const step = command(view.state); if (step) view.dispatch(step); view.focus(); };
   const title = headings.find(([level]) => level === f.heading)![1];
   const styleTools = styles.map(([id, name, icon, keys]) => <Tool key={id} name={name} icon={icon} keys={keys} on={f[id]} off={f.code} big={!wide} onPress={() => run((s) => toggleStyle(s, id))} />);
@@ -90,15 +94,16 @@ export function MemoBar({ view, format: f, wide, writing }: { view: EditorView; 
         {(close) => lists.map(([id, name, I]) => <button key={id} type="button" aria-pressed={f[id]} onClick={() => { close(); run((s) => toggleBlock(s, id)); }} className={cn(choice, "text-[16px]")}><I aria-hidden className="size-[21px] text-muted-foreground" /><span className="flex-1">{name}</span><IconCheck aria-hidden className={cn("size-5 text-tone", !f[id] && "invisible")} /></button>)}
       </Menu>
       {blockTools}
-      <Line />
-      <Tool name="Убрать клавиатуру" icon={IconKeyboardHide} big onPress={() => view.contentDOM.blur()} />
+      {keyboard && <><Line /><Tool name="Убрать клавиатуру" icon={IconKeyboardHide} big onPress={() => view.contentDOM.blur()} /></>}
     </PhoneBar>,
     document.body,
   );
 }
 
-export const phoneBar = 52;
+const phoneBar = "phone-bar";
+export const phoneBarHeight = () => document.getElementById(phoneBar)?.offsetHeight ?? 0;
 function PhoneBar({ children }: { children: ReactNode }) {
-  const bottom = useScreenBottom();
-  return <div role="toolbar" aria-label="Форматирование" onMouseDown={keep} style={{ top: bottom, height: phoneBar }} className="fixed inset-x-0 z-40 flex -translate-y-full items-center justify-between border-t border-border bg-sidebar px-1">{children}</div>;
+  const bottom = useScreenBottom(), keyboard = useKeyboard();
+  // Without a keyboard the panel lies in the rounded corners of the screen, so its buttons keep away from them.
+  return <div id={phoneBar} role="toolbar" aria-label="Форматирование" onMouseDown={keep} style={keyboard ? { top: bottom } : { bottom: 0 }} className={cn("fixed inset-x-0 z-40 flex items-center justify-between border-t border-border bg-sidebar py-1", keyboard ? "-translate-y-full px-1" : "px-5 pb-[max(0.5rem,env(safe-area-inset-bottom))]")}>{children}</div>;
 }

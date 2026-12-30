@@ -12,7 +12,7 @@ import { highlighter } from "@/lib/highlight";
 import { formatOf, toggleStyle, type Format, type Style } from "@/lib/markdown-edit";
 import { maxMemo } from "@/lib/rules";
 import { isTag, tagPattern, toneOfTag } from "@/lib/tags";
-import { MemoBar, phoneBar, screenBottom } from "./memo-bar";
+import { MemoBar, phoneBarHeight, screenBottom } from "./memo-bar";
 import { TagTones } from "./tags";
 
 const titleLine = Decoration.line({ class: "cm-title" }), codeLine = Decoration.line({ class: "cm-code" });
@@ -59,7 +59,7 @@ const styleKeys = keymap.of(([["Mod-b", "bold"], ["Mod-i", "italic"]] as [string
 /** Keeps the line being written above the panel, which lies on the keyboard of a phone. */
 function lift(v: EditorView) {
   const at = v.hasFocus && v.coordsAtPos(v.state.selection.main.head), page = v.dom.closest("main");
-  const under = at && page ? at.bottom + 12 - (screenBottom() - phoneBar) : 0;
+  const under = at && page ? at.bottom + 12 - (screenBottom() - phoneBarHeight()) : 0;
   if (under > 0) page!.scrollTop += under;
 }
 const languageOf = (on: boolean) => (on ? [markdown({ base: markdownLanguage, codeLanguages: languages }), styleKeys] : []);

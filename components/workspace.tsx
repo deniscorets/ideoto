@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { count, journal, memoTitle, progress, statuses, statusNames, type Entry, type Memo, type Note, type Project, type Status, type User, type Workspace as Data } from "@/lib/data";
 import { dueGroups, isLate, withDue } from "@/lib/due";
+import { holdKeyboard } from "@/lib/keyboard";
 import { uploadPicture } from "@/lib/image";
 import { byRank, place, topRank } from "@/lib/order";
 import { flushOnHide, refresh, save } from "@/lib/sync";
@@ -200,6 +201,7 @@ export function Workspace({ me: signedIn, initial, server, today: serverDay }: {
     toast("Готово: " + entry.title, { action: { label: "Вернуть", onClick: () => rowProps.onChange(entry) } });
   }
   function addMemo() {
+    holdKeyboard();
     const id = crypto.randomUUID();
     setMemos((all) => [{ id, projectId: project?.id ?? null, format: written[0]?.format ?? "markdown", text: "", tags: [], updated: new Date().toISOString() }, ...all]);
     go("memo:" + id);

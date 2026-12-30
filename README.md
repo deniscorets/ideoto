@@ -95,20 +95,20 @@ Next.js, React, Tailwind, shadcn/ui, Tabler Icons, Postgres и better-auth. Ну
 Номер состоит из трёх цифр от 0 до 9: после `0.1.9` идёт `0.2.0`, после `0.9.9` идёт `1.0.0`.
 
 ```sh
-npm version 0.2.8 --no-git-tag-version      # номер один для сервера и приложений
-git commit -am "Ideoto 0.2.8" && git tag v0.2.8 && git push origin main v0.2.8
+npm version 0.2.9 --no-git-tag-version      # номер один для сервера и приложений
+git commit -am "Ideoto 0.2.9" && git tag v0.2.9 && git push origin main v0.2.9
 mac/build.sh && mac/pack.sh                 # Ideoto.zip и Ideoto.dmg
 deploy/bundle.sh                            # ideoto-server.tar.gz
-docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.8 -t deniscorets/ideoto:latest .
+docker buildx build --platform linux/amd64 --push -t deniscorets/ideoto:0.2.9 -t deniscorets/ideoto:latest .
 
 # Windows и Linux собирает и проверяет GitHub, когда приходит тег
-gh run watch $(gh run list -w desktop -b v0.2.8 -L 1 --json databaseId -q '.[0].databaseId') --exit-status
+gh run watch $(gh run list -w desktop -b v0.2.9 -L 1 --json databaseId -q '.[0].databaseId') --exit-status
 # Оттуда же файлы попадают в черновик релиза
-gh workflow run release -f tag=v0.2.8 -f run=$(gh run list -w desktop -b v0.2.8 -L 1 --json databaseId -q '.[0].databaseId')
+gh workflow run release -f tag=v0.2.9 -f run=$(gh run list -w desktop -b v0.2.9 -L 1 --json databaseId -q '.[0].databaseId')
 
 # Когда черновик готов: файлы для Mac и сервера, затем публикация
-gh release upload v0.2.8 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz
-gh release edit v0.2.8 --draft=false --latest --notes "Что нового"
+gh release upload v0.2.9 mac/build/Ideoto.{zip,dmg} deploy/build/ideoto-server.tar.gz
+gh release edit v0.2.9 --draft=false --latest --notes "Что нового"
 ```
 
 Приложения находят новую версию по последнему релизу, в нём должны быть `Ideoto.zip` для Mac, `latest.yml` для Windows и `latest-linux.yml` для Linux. Поэтому релиз публикуется, только когда в нём все файлы. Установка сервера: `deploy/README.md`.

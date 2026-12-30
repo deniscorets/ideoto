@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { memoTitle, when, type Memo, type Project } from "@/lib/data";
+import { holdKeyboard } from "@/lib/keyboard";
 import { dropTag, looseTags, tagsOf } from "@/lib/tags";
 import { isPick, PickMark, type Picking } from "./picking";
 import { TagPicker } from "./tag-picker";
@@ -51,7 +52,7 @@ export function MemoPage({ memo: m, projects, wide, onBack, onChange, onDelete, 
         <ToggleGroup type="single" aria-label="Формат" spacing={0} value={m.format} onValueChange={(f) => f && onChange({ ...m, format: f as Memo["format"] })} className="rounded-[10px] bg-secondary p-0.5">
           {([["text", "Текст"], ["markdown", "Markdown"]] as const).map(([id, name]) => <ToggleGroupItem key={id} value={id} className="h-9 rounded-lg! px-2.5! text-[15px] font-normal data-[state=on]:bg-card data-[state=on]:font-semibold data-[state=on]:shadow-sm dark:data-[state=on]:bg-[#59606d]">{name}</ToggleGroupItem>)}
         </ToggleGroup>
-        {isMarkdown && <Button variant="ghost" onClick={() => { setReading(!reading); setWriting(reading); }} className="h-10 px-2.5 text-[15px] font-normal">{read ? <><IconPencil className="size-5" /> Править</> : <><IconEye className="size-5" /> Просмотр</>}</Button>}
+        {isMarkdown && <Button variant="ghost" onClick={() => { if (read) holdKeyboard(); setReading(!reading); setWriting(reading); }} className="h-10 px-2.5 text-[15px] font-normal">{read ? <><IconPencil className="size-5" /> Править</> : <><IconEye className="size-5" /> Просмотр</>}</Button>}
         <span className="flex min-w-0 grow items-center justify-end gap-1">
           <Select value={m.projectId ?? alone} onValueChange={(id) => onChange({ ...m, projectId: id === alone ? null : id })}>
             <SelectTrigger aria-label="Проект" className="h-10! min-w-0 max-w-52 border-transparent text-[15px] hover:bg-secondary dark:bg-transparent"><SelectValue /></SelectTrigger>
